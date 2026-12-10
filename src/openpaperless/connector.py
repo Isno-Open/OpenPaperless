@@ -7,6 +7,7 @@ au reste.
 
 from __future__ import annotations
 
+import io
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from playwright.async_api import Page
+from pypdf import PdfReader
 
 
 class Category(StrEnum):
@@ -58,6 +60,43 @@ def parse_amount(text: str) -> Decimal | None:
         return None
 
 
+MONTHS = {
+    m: i
+    for i, m in enumerate(
+        (
+            "janvier",
+            "février",
+            "mars",
+            "avril",
+            "mai",
+            "juin",
+            "juillet",
+            "août",
+            "septembre",
+            "octobre",
+            "novembre",
+            "décembre",
+        ),
+        start=1,
+    )
+}
+_FRENCH_DATE = re.compile(r"(\d{1,2})\s+(" + "|".join(MONTHS) + r")\s+(\d{4})", re.IGNORECASE)
+
+
+def parse_french_date(text: str) -> date | None:
+    """« 02 Décembre 2026 » → date(2026, 12, 2). Rend None si le texte n'en porte pas."""
+    m = _FRENCH_DATE.search(text)
+    if not m:
+        return None
+    return date(int(m.group(3)), MONTHS[m.group(2).lower()], int(m.group(1)))
+
+
+def pdf_text(pdf: bytes) -> str:
+    """Texte de la première page d'un PDF, là où les fournisseurs mettent date et montant."""
+    reader = PdfReader(io.BytesIO(pdf))
+    return reader.pages[0].extract_text() if reader.pages else ""
+
+
 class Connector(ABC):
     """Base de tous les connecteurs.
 
@@ -95,6 +134,13 @@ class Connector(ABC):
     @abstractmethod
     async def list_invoices(self, page: Page) -> list[Invoice]:
         """Toutes les factures que l'espace client propose, la plus récente en premier."""
+
+    def enrich(self, invoice: Invoice, pdf: bytes) -> Invoice:
+        """Complète la facture avec ce que dit son PDF (date exacte, échéance, montant).
+
+        Par défaut, rien : un connecteur dont le site donne déjà tout n'a pas à le surcharger.
+        """
+        return invoice
 
     async def download(self, page: Page, invoice: Invoice) -> bytes:
         """Le PDF d'une facture. Par défaut, un GET avec les cookies de la session."""

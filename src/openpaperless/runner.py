@@ -61,6 +61,7 @@ async def run_connector(
             todo = todo[:limit]
         for invoice in todo if uploader else []:
             pdf = await connector.download(page, invoice)
+            invoice = connector.enrich(invoice, pdf)
             up = await uploader.upload(connector, invoice, pdf)
             state.remember(connector.id, invoice, up.document_id)
             report.duplicates += up.duplicate
