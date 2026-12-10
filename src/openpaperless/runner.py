@@ -43,15 +43,21 @@ async def run_connector(
     uploader: Uploader | None,
     publisher: Publisher | None,
     limit: int | None = None,
+    session: Path | None = None,
 ) -> Report:
     """Un connecteur, de la connexion au dépôt. `uploader=None` = simple inventaire."""
     report = Report(connector.id)
     if publisher:
         publisher.announce(type(connector))
-    context = await browser.new_context(locale="fr-FR", viewport={"width": 1280, "height": 900})
+    # La session du navigateur (cookies, « se souvenir de cet appareil ») est gardée d'un
+    # passage à l'autre : sans elle, un site à code de sécurité en redemanderait un chaque jour.
+    stored = str(session) if session and session.exists() else None
+    context = await browser.new_context(locale="fr-FR", viewport={"width": 1280, "height": 900}, storage_state=stored)
     try:
         page = await context.new_page()
         await connector.login(page)
+        if session:
+            await save_session(context, session)
         invoices = await connector.list_invoices(page)
         report.found, report.invoices = len(invoices), invoices
         known = state.known(connector.id)
@@ -84,6 +90,13 @@ async def run_connector(
     finally:
         await context.close()
     return report
+
+
+async def save_session(context, path: Path) -> None:
+    """Écrit l'état du navigateur, lisible du seul propriétaire : il vaut un mot de passe."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    await context.storage_state(path=str(path))
+    path.chmod(0o600)
 
 
 def screenshots_dir(base: str | None, connector_id: str) -> Path | None:

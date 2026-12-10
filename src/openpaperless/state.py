@@ -64,6 +64,13 @@ class State:
         )
         self.db.commit()
 
+    def count(self, connector: str) -> int:
+        return self.db.execute("select count(*) from uploaded where connector = ?", (connector,)).fetchone()[0]
+
+    def last_run(self, connector: str) -> dict | None:
+        row = self.db.execute("select at, ok, message from runs where connector = ?", (connector,)).fetchone()
+        return None if row is None else {"at": row[0], "ok": bool(row[1]), "message": row[2] or ""}
+
     def last_twelve_months_total(self, connector: str, today: datetime | None = None) -> Decimal:
         now = today or datetime.now(UTC)
         since = now.replace(year=now.year - 1).date().isoformat()

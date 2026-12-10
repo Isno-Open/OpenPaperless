@@ -1,0 +1,118 @@
+"""Essais du service : coffre chiffré, attente d'un code, API de la page Connecteurs."""
+
+import asyncio
+import sqlite3
+
+import pytest
+from cryptography.fernet import Fernet
+
+from openpaperless.codes import CodeBroker, CodeTimeout
+from openpaperless.connector import CodeRequired
+from openpaperless.connectors.free import Free
+from openpaperless.server import Service, build_app
+from openpaperless.state import State
+from openpaperless.vault import Vault, load_key
+
+TOKEN = "jeton-de-test"
+
+
+def test_vault_encrypts_and_prefers_page_over_env(tmp_path, monkeypatch):
+    v = Vault(tmp_path / "v.sqlite", Fernet.generate_key())
+    monkeypatch.setenv("FREE_LOGIN", "depuis-env")
+    monkeypatch.setenv("FREE_PASSWORD", "mdp-env")
+    assert v.credentials("free", ("login", "password")) == {"login": "depuis-env", "password": "mdp-env"}
+    v.set_credentials("free", {"login": "fbx1", "password": "secret"})
+    assert v.credentials("free", ("login", "password")) == {"login": "fbx1", "password": "secret"}
+    v.set_credentials("free", {"password": ""})  # vide : l'ancien reste
+    assert v.credentials("free", ("login", "password"))["password"] == "secret"
+    raw = b"".join(r[0] for r in sqlite3.connect(tmp_path / "v.sqlite").execute("select value from credentials"))
+    assert b"secret" not in raw and b"fbx1" not in raw
+
+
+def test_vault_key_is_created_once_and_private(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENPAPERLESS_SECRET_KEY", raising=False)
+    k1 = load_key(tmp_path)
+    assert load_key(tmp_path) == k1
+    assert (tmp_path / "secret.key").stat().st_mode & 0o777 == 0o600
+
+
+def test_broker_delivers_code_and_times_out():
+    async def scenario():
+        changes = []
+        b = CodeBroker(on_change=lambda c, p: changes.append((c, p)))
+        assert b.submit("free", "1") is False  # personne n'attend
+        waiter = asyncio.create_task(b.request("free", "Code reçu par SMS ?"))
+        await asyncio.sleep(0)
+        assert b.pending("free") == "Code reçu par SMS ?"
+        assert b.submit("free", " 123456 ")
+        assert await waiter == "123456"
+        assert b.pending("free") is None
+        with pytest.raises(CodeTimeout):
+            await b.request("free", "encore ?", timeout=0.01)
+        return changes
+
+    changes = asyncio.run(scenario())
+    assert changes[0] == ("free", "Code reçu par SMS ?") and changes[1] == ("free", None)
+
+
+def test_connector_without_human_refuses_to_wait():
+    with pytest.raises(CodeRequired):
+        asyncio.run(Free({"login": "a", "password": "b"}).code("Code ?"))
+
+
+def make_service(tmp_path, runner):
+    return Service(
+        tmp_path,
+        State(tmp_path / "s.sqlite"),
+        Vault(tmp_path / "v.sqlite", Fernet.generate_key()),
+        None,
+        None,
+        default_enabled=set(),
+        runner=runner,
+    )
+
+
+async def test_api_requires_token(aiohttp_client, tmp_path):
+    client = await aiohttp_client(build_app(make_service(tmp_path, None), TOKEN))
+    assert (await client.get("/api/connectors")).status == 401
+    r = await client.get("/api/connectors", headers={"Authorization": "Bearer faux"})
+    assert r.status == 401
+
+
+async def test_api_configure_run_and_code(aiohttp_client, tmp_path):
+    seen = {}
+
+    async def runner(connector_id):
+        # Un connecteur qui demande un code, comme Free Mobile.
+        seen["code"] = await service.broker.request(connector_id, "Code reçu par SMS ?")
+
+    service = make_service(tmp_path, runner)
+    client = await aiohttp_client(build_app(service, TOKEN))
+    h = {"Authorization": f"Bearer {TOKEN}"}
+
+    free = next(c for c in await (await client.get("/api/connectors", headers=h)).json() if c["id"] == "free")
+    assert (free["configured"], free["enabled"], free["credentials"]) == (False, False, ["login", "password"])
+
+    assert (await client.post("/api/connectors/free/run", headers=h)).status == 409  # pas d'identifiants
+    r = await client.put("/api/connectors/free/credentials", headers=h, json={"pin": "1"})
+    assert r.status == 400
+    r = await client.put("/api/connectors/free/credentials", headers=h, json={"login": "fbx1", "password": "x"})
+    assert (await r.json())["configured"] is True
+    r = await client.put("/api/connectors/free/enabled", headers=h, json={"enabled": True})
+    assert (await r.json())["enabled"] is True
+    assert service.enabled_ids() == ["free"]
+
+    assert (await client.post("/api/connectors/free/run", headers=h)).status == 202
+    assert (await client.post("/api/connectors/free/run", headers=h)).status == 409  # déjà en cours
+    await asyncio.sleep(0.05)
+    listed = await (await client.get("/api/connectors", headers=h)).json()
+    assert next(c for c in listed if c["id"] == "free")["code_prompt"] == "Code reçu par SMS ?"
+
+    assert (await client.post("/api/connectors/free/code", headers=h, json={"code": ""})).status == 400
+    assert (await client.post("/api/connectors/free/code", headers=h, json={"code": "654321"})).status == 200
+    await asyncio.sleep(0.05)
+    assert seen["code"] == "654321"
+    assert "free" not in service.running
+    assert (await client.post("/api/connectors/free/code", headers=h, json={"code": "1"})).status == 409
+    assert (await client.get("/api/connectors/nope/run", headers=h)).status in (404, 405)
+    assert (await client.post("/api/connectors/nope/run", headers=h)).status == 404
