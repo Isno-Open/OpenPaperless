@@ -616,3 +616,17 @@ def test_published_state_remembers_pdf_details_of_deposited_invoices(tmp_path):
     asyncio.run(run_connector(FakeBrowser(), FakeConnector([listed]), state, FakeUploader(), pub))
     last = pub.states[-1]
     assert (last["last_date"], last["last_due"], last["last_amount"]) == ("2026-12-02", "2026-12-04", 49.99)
+
+
+def test_browser_does_not_announce_itself_as_headless(tmp_path):
+    from openpaperless.runner import open_context
+
+    seen = {}
+
+    class Recorder:
+        async def new_context(self, **options):
+            seen.update(options)
+            return "contexte"
+
+    asyncio.run(open_context(Recorder(), None))
+    assert "Headless" not in seen["user_agent"] and "Chrome/" in seen["user_agent"]
