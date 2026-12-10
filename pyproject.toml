@@ -9,6 +9,7 @@ dependencies = [
     "playwright==1.65.3",
     "httpx==0.29.0",
     "paho-mqtt==2.2.0",
+    "pypdf==7.3.1",
 ]
 
 [project.optional-dependencies]

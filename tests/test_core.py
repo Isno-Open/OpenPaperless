@@ -221,3 +221,73 @@ def test_run_reports_a_broken_connector(tmp_path):
     )
     assert "site changé" in r.error
     assert pub.states[-1]["status"] == Status.error.value
+
+
+# --- Lecture des PDF Free (textes réels, coordonnées retirées) ---
+
+FREE_PDF_RECENT = """Facture Freebox
+n°1000000002 du 02 Décembre 2026
+Offre : Abonnement Freebox
+Total 41,67€ 49,99€
+Somme à payer le 04 Décembre 2026 49,99€
+Besoin d'info sur votre facture ou nos tarifs ?"""
+
+FREE_PDF_2020 = """Facture n°1000000001 du 02 Juillet 2020
+ /Euro.13168.99 TTCDate limite de paiement le 04 Juillet 2020
+Votre date de fin d'engagement est le 30 Juin 2021
+Montant EUR TTCMontant TVAMontant EUR HT
+19.992.9617.03Abonnements, forfaits et options
+68.9911.1357.86Total
+68.9911.1357.86Total facture
+0.45TVA 10% payée sur les encaissements"""
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        (FREE_PDF_RECENT, (date(2026, 12, 2), date(2026, 12, 4), "49,99")),
+        (FREE_PDF_2020, (date(2020, 7, 2), date(2020, 7, 4), "68.99")),
+        ("rien d'utile", (None, None, None)),
+    ],
+)
+def test_free_pdf_formats(text, expected):
+    from openpaperless.connectors.free import parse_pdf
+
+    issued, due, amount = parse_pdf(text)
+    assert (issued, due, amount and amount.strip()) == expected
+
+
+def test_free_enrich_prefers_pdf(monkeypatch):
+    from openpaperless.connectors import free
+
+    monkeypatch.setattr(free, "pdf_text", lambda pdf: FREE_PDF_2020)
+    listed = Invoice("1000000001", date(2020, 7, 1), "u")  # la liste ne donne que le mois
+    got = Free({"login": "a", "password": "b"}).enrich(listed, b"%PDF")
+    assert (got.issued, got.due, got.amount) == (date(2020, 7, 2), date(2020, 7, 4), Decimal("68.99"))
+
+
+def test_parse_french_date():
+    from openpaperless.connector import parse_french_date
+
+    assert parse_french_date("le 1 août 2025") == date(2025, 8, 1)
+    assert parse_french_date("02 DÉCEMBRE 2026") == date(2026, 12, 2)
+    assert parse_french_date("2026-12-02") is None
+
+
+class EnrichingConnector(FakeConnector):
+    def enrich(self, invoice, pdf):
+        return Invoice(invoice.number, invoice.issued, invoice.url, invoice.amount, due=date(2026, 12, 31))
+
+
+def test_run_uses_enriched_invoice(tmp_path):
+    seen = []
+
+    class Recorder(FakeUploader):
+        async def upload(self, connector, invoice, pdf):
+            seen.append(invoice.due)
+            return await super().upload(connector, invoice, pdf)
+
+    asyncio.run(
+        run_connector(FakeBrowser(), EnrichingConnector(INVOICES), State(tmp_path / "s.sqlite"), Recorder(), None)
+    )
+    assert seen == [date(2026, 12, 31)] * 3
