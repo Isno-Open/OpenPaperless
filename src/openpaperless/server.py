@@ -97,7 +97,14 @@ class Service:
         async def ask(prompt: str) -> str:
             return await self.broker.request(connector_id, prompt)
 
-        connector = cls(self.vault.credentials(connector_id, cls.credentials), ask_code=ask)
+        def save(key: str, value: str) -> None:
+            self.vault.set_credentials(connector_id, {key: value})
+
+        connector = cls(
+            self.vault.credentials(connector_id, cls.credentials + cls.obtained),
+            ask_code=ask,
+            save_secret=save,
+        )
         async with async_playwright() as p:
             browser = await p.chromium.launch(headless=True)
             try:

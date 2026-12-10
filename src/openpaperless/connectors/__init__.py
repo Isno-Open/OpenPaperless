@@ -2,5 +2,6 @@
 
 from ..connector import Connector
 from .free import Free
+from .ovh import Ovh
 
-CONNECTORS: dict[str, type[Connector]] = {c.id: c for c in (Free,)}
+CONNECTORS: dict[str, type[Connector]] = {c.id: c for c in (Free, Ovh)}
