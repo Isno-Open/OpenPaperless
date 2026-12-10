@@ -1,0 +1,223 @@
+"""Essais du socle : montants, connecteur Free, état, Paperless, Home Assistant, passage."""
+
+import asyncio
+import json
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+import httpx
+import pytest
+
+from openpaperless.connector import Category, Connector, Invoice, parse_amount
+from openpaperless.connectors import CONNECTORS
+from openpaperless.connectors.free import Free, parse_rows
+from openpaperless.homeassistant import SENSORS, Status, discovery_messages, state_payload
+from openpaperless.paperless import Paperless, Uploaded
+from openpaperless.runner import run_connector
+from openpaperless.state import State
+
+BASE = "https://adsl.free.fr/home.pl?id=1&idt=x"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("49,99 €", Decimal("49.99")),
+        ("1 234,50 €", Decimal("1234.50")),
+        ("1 234,5 €", Decimal("1234.5")),
+        ("12.30", Decimal("12.30")),
+        ("-3,00 €", Decimal("-3.00")),
+        ("", None),
+        ("gratuit", None),
+    ],
+)
+def test_parse_amount(text, expected):
+    assert parse_amount(text) == expected
+
+
+def test_free_rows_take_history_from_home_and_amounts_from_list():
+    links = [
+        {"href": "facture_pdf.pl?id=1&idt=x&mois=202007&no_facture=1000000001"},
+        {"href": "facture_pdf.pl?id=1&idt=x&mois=202612&no_facture=1000000002"},
+        {"href": "facture_pdf.pl?id=1&idt=x&mois=202612&no_facture=1000000002"},  # doublon de l'accueil
+        {"href": "facture_pdf.pl?id=1&idt=x&mois=2026&no_facture=1"},  # mois illisible : ignoré
+        {"href": "facture_pdf.pl?id=1&idt=x&mois=202611"},  # sans numéro : ignoré
+    ]
+    rows = parse_rows(BASE, links, {"1000000002": "49,99 €"})
+    assert [r.number for r in rows] == ["1000000002", "1000000001"]  # la plus récente d'abord
+    assert rows[0].issued == date(2026, 12, 1)
+    assert rows[0].amount == Decimal("49.99")
+    assert rows[1].amount is None  # hors des deux ans de la page des factures
+    assert rows[0].url.startswith("https://adsl.free.fr/facture_pdf.pl?")
+
+
+def test_registry_declares_identity():
+    assert CONNECTORS["free"] is Free
+    for cls in CONNECTORS.values():
+        assert cls.id and cls.name and isinstance(cls.category, Category)
+
+
+def test_missing_credentials_refused():
+    with pytest.raises(ValueError, match="password"):
+        Free({"login": "fbx1"})
+
+
+def test_state(tmp_path):
+    s = State(tmp_path / "s.sqlite")
+    s.remember("free", Invoice("A", date(2026, 11, 1), "u", Decimal("49.99")), 1)
+    s.remember("free", Invoice("B", date(2025, 1, 1), "u", Decimal(10)), 2)
+    s.remember("free", Invoice("A", date(2026, 11, 1), "u", Decimal("49.99")), 1)  # rejoué : pas de doublon
+    assert s.known("free") == {"A", "B"}
+    assert s.known("ovh") == set()
+    assert s.last_twelve_months_total("free", datetime(2026, 12, 10, tzinfo=UTC)) == Decimal("49.99")
+
+
+def test_discovery_one_device_per_connector():
+    msgs = discovery_messages(Free)
+    assert len(msgs) == len(SENSORS)
+    payloads = [json.loads(p) for _, p in msgs]
+    assert len({p["unique_id"] for p in payloads}) == len(SENSORS)
+    assert {p["device"]["identifiers"][0] for p in payloads} == {"openpaperless_free"}
+    assert all(t.startswith("homeassistant/sensor/") for t, _ in msgs)
+
+
+def test_state_payload():
+    p = json.loads(state_payload(Status.ok, Invoice("A", date(2026, 12, 1), "u", Decimal("49.99")), Decimal("599.88")))
+    assert p == {"status": "ok", "last_amount": 49.99, "last_date": "2026-12-01", "last_due": None, "total_12m": 599.88}
+
+
+def paperless_mock(seen: list, task_result: dict):
+    """Faux Paperless : rien n'existe au départ, tout se crée, la tâche rend `task_result`."""
+    next_id = iter(range(10, 1000))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        path = request.url.path
+        if path == "/api/documents/post_document/":
+            return httpx.Response(200, json="task-1")
+        if path == "/api/tasks/":
+            return httpx.Response(200, json=[task_result])
+        if request.method == "GET":
+            return httpx.Response(200, json={"results": []})
+        return httpx.Response(201, json={"id": next(next_id)})
+
+    return httpx.MockTransport(handler)
+
+
+def test_paperless_upload_sets_metadata():
+    seen: list[httpx.Request] = []
+    p = Paperless("http://p", "t", transport=paperless_mock(seen, {"status": "SUCCESS", "related_document": "42"}))
+    inv = Invoice("1000000002", date(2026, 12, 1), "u", Decimal("49.99"), due=date(2026, 12, 15))
+    up = asyncio.run(p.upload(Free({"login": "a", "password": "b"}), inv, b"%PDF-1.4"))
+    assert up == Uploaded(document_id=42, duplicate=False)
+    created = {json.loads(r.content)["name"] for r in seen if r.method == "POST" and "post_document" not in r.url.path}
+    assert created == {"Free", "Facture", "Abonnements", "Numéro de facture", "Montant", "Échéance"}
+    post = next(r for r in seen if r.url.path == "/api/documents/post_document/").content.decode("latin1")
+    assert "EUR49.99" in post and "2026-12-15" in post and '"2026-12-01"' not in post
+    assert "Free 2026-12 n" in post
+
+
+def test_paperless_duplicate_is_not_an_error():
+    p = Paperless(
+        "http://p",
+        "t",
+        transport=paperless_mock([], {"status": "FAILURE", "result": "Not consuming x: It is a duplicate of y"}),
+    )
+    up = asyncio.run(p.upload(Free({"login": "a", "password": "b"}), Invoice("1", date(2026, 1, 1), "u"), b"%PDF"))
+    assert up.duplicate
+
+
+def test_paperless_failure_raises():
+    p = Paperless("http://p", "t", transport=paperless_mock([], {"status": "FAILURE", "result": "corrupt"}))
+    with pytest.raises(RuntimeError, match="corrupt"):
+        asyncio.run(p.upload(Free({"login": "a", "password": "b"}), Invoice("1", date(2026, 1, 1), "u"), b"%PDF"))
+
+
+# --- Le passage complet, avec un faux navigateur et un faux fournisseur ---
+
+
+class FakeContext:
+    async def new_page(self):
+        return object()
+
+    async def close(self):
+        pass
+
+
+class FakeBrowser:
+    async def new_context(self, **_):
+        return FakeContext()
+
+
+class FakeConnector(Connector):
+    id = "fake"
+    name = "Fake"
+    category = Category.energy_water
+
+    def __init__(self, invoices, fail=False):
+        super().__init__({"login": "a", "password": "b"})
+        self.invoices, self.fail = invoices, fail
+
+    async def login(self, page):
+        if self.fail:
+            raise RuntimeError("site changé")
+
+    async def list_invoices(self, page):
+        return self.invoices
+
+    async def download(self, page, invoice):
+        return b"%PDF"
+
+
+class FakeUploader:
+    def __init__(self):
+        self.got = []
+
+    async def upload(self, connector, invoice, pdf):
+        self.got.append(invoice.number)
+        return Uploaded(document_id=len(self.got), duplicate=False)
+
+
+class FakePublisher:
+    def __init__(self):
+        self.announced, self.states = [], []
+
+    def announce(self, connector):
+        self.announced.append(connector.id)
+
+    def publish(self, connector, payload):
+        self.states.append(json.loads(payload))
+
+
+INVOICES = [Invoice(n, date(2026, m, 1), "u", Decimal(10)) for n, m in (("C", 3), ("B", 2), ("A", 1))]
+
+
+def test_run_uploads_only_new_invoices_oldest_first(tmp_path):
+    state, up, pub = State(tmp_path / "s.sqlite"), FakeUploader(), FakePublisher()
+    state.remember("fake", INVOICES[2], 1)  # A déjà déposée
+    r = asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES), state, up, pub))
+    assert up.got == ["B", "C"]
+    assert (r.found, r.uploaded, r.error) == (3, 2, None)
+    assert state.known("fake") == {"A", "B", "C"}
+    assert (
+        pub.announced == ["fake"] and pub.states[-1]["status"] == "ok" and pub.states[-1]["last_date"] == "2026-03-01"
+    )
+
+
+def test_run_respects_limit_and_dry_run(tmp_path):
+    up = FakeUploader()
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES), State(tmp_path / "a.sqlite"), up, None, limit=1))
+    assert up.got == ["A"]
+    r = asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES), State(tmp_path / "b.sqlite"), None, None))
+    assert r.found == 3 and r.uploaded == 0
+
+
+def test_run_reports_a_broken_connector(tmp_path):
+    pub = FakePublisher()
+    r = asyncio.run(
+        run_connector(
+            FakeBrowser(), FakeConnector(INVOICES, fail=True), State(tmp_path / "s.sqlite"), FakeUploader(), pub
+        )
+    )
+    assert "site changé" in r.error
+    assert pub.states[-1]["status"] == Status.error.value
