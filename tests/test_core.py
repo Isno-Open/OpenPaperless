@@ -606,3 +606,13 @@ def test_pdf_text_reads_every_page():
     finally:
         conn.PdfReader = real
     assert calls == [2]
+
+
+def test_published_state_remembers_pdf_details_of_deposited_invoices(tmp_path):
+    state = State(tmp_path / "s.sqlite")
+    listed = Invoice("A", date(2026, 12, 1), "u")  # la ligne du site : 1er du mois, ni échéance ni montant
+    state.remember("fake", Invoice("A", date(2026, 12, 2), "u", Decimal("49.99"), due=date(2026, 12, 4)), 1)
+    pub = FakePublisher()
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector([listed]), state, FakeUploader(), pub))
+    last = pub.states[-1]
+    assert (last["last_date"], last["last_due"], last["last_amount"]) == ("2026-12-02", "2026-12-04", 49.99)

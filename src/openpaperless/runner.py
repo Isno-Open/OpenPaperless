@@ -74,7 +74,7 @@ async def run_connector(
             report.uploaded += not up.duplicate
             log.info("%s : %s déposée%s", connector.id, invoice.number, " (déjà présente)" if up.duplicate else "")
         state.record_run(connector.id, ok=True)
-        current = [enriched.get(i.number, i) for i in invoices]
+        current = [enriched.get(i.number) or state.completed(connector.id, i) for i in invoices]
         last = current[0] if current else None
         safe_publish(publisher, connector, state_payload(Status.ok, last, total(state, connector.id, current)))
     except Exception as e:  # noqa: BLE001 : un connecteur cassé ne doit pas arrêter les autres
