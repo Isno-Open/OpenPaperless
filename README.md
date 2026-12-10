@@ -71,6 +71,7 @@ Et le fichier `openpaperless.env` :
 ```ini
 PAPERLESS_URL=http://webserver:8000
 PAPERLESS_TOKEN=...            # Paperless, Mon profil, Jeton d'API
+OPENPAPERLESS_API_TOKEN=...    # obligatoire : partagé avec Paperless (page Connecteurs) ; openssl rand -hex 24
 OPENPAPERLESS_CONNECTORS=free  # liste séparée par des virgules
 FREE_LOGIN=fbx...
 FREE_PASSWORD=...

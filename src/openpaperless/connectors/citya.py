@@ -44,7 +44,8 @@ DEFAULT_TYPE = "Document de copropriété"
 
 _NAME_DATE = re.compile(r"^(\d{8})\b")
 _ISSUED = re.compile(r"\ble (\d{2}/\d{2}/\d{4})")
-_TO_PAY = re.compile(r"(?:TOTAL A PAYER|Montant de l'appel de fonds)\s+(-?\d[\d\s]*[.,]\d{2})")
+_TOTAL = re.compile(r"TOTAL A PAYER\s+(-?\d[\d\s]*[.,]\d{2})")
+_CALL = re.compile(r"Montant de l'appel de fonds\s+(-?\d[\d\s]*[.,]\d{2})")
 
 
 def to_invoice(doc: dict) -> Invoice:
@@ -64,7 +65,7 @@ def to_invoice(doc: dict) -> Invoice:
 def parse_pdf(text: str) -> tuple[str | None, str | None]:
     """(date d'émission « le JJ/MM/AAAA », montant à payer) lus dans le PDF."""
     issued = _ISSUED.search(text)
-    amount = _TO_PAY.search(text)
+    amount = _TOTAL.search(text) or _CALL.search(text)  # le total à payer d'abord
     return (issued.group(1) if issued else None, amount.group(1) if amount else None)
 
 

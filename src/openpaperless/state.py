@@ -8,7 +8,7 @@ temps de reconnaissance de texte pour rien.
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -71,11 +71,26 @@ class State:
         row = self.db.execute("select at, ok, message from runs where connector = ?", (connector,)).fetchone()
         return None if row is None else {"at": row[0], "ok": bool(row[1]), "message": row[2] or ""}
 
-    def last_twelve_months_total(self, connector: str, today: datetime | None = None) -> Decimal:
-        now = today or datetime.now(UTC)
-        since = now.replace(year=now.year - 1).date().isoformat()
+    def amounts(self, connector: str) -> dict[str, tuple[date, Decimal]]:
+        """Numéro → (date, montant) des documents déposés dont le montant est connu."""
         rows = self.db.execute(
-            "select amount from uploaded where connector = ? and issued > ? and amount is not null",
-            (connector, since),
+            "select number, issued, amount from uploaded where connector = ? and amount is not null", (connector,)
         )
-        return sum((Decimal(r[0]) for r in rows), Decimal(0))
+        return {r[0]: (date.fromisoformat(r[1]), Decimal(r[2])) for r in rows}
+
+    def last_twelve_months_total(self, connector: str, today: datetime | None = None) -> Decimal:
+        return twelve_months_total(self.amounts(connector).values(), (today or datetime.now(UTC)).date())
+
+
+def one_year_before(day: date) -> date:
+    """Le même jour un an plus tôt ; le 29 février devient le 28 (l'année d'avant n'en a pas)."""
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:
+        return day.replace(year=day.year - 1, day=day.day - 1)
+
+
+def twelve_months_total(items, today: date) -> Decimal:
+    """Somme des montants datés de moins d'un an. `items` : couples (date, montant)."""
+    since = one_year_before(today)
+    return sum((amount for issued, amount in items if issued > since), Decimal(0))

@@ -39,6 +39,7 @@ ROWS_JS = (
 COOKIE_REFUSE = "#cookieLB a.ei_btn_fn_forward"
 COOKIE_TIMEOUT_MS = 5_000
 CATEGORY_CARD = "Comptes-rendus de gérance"
+GUID_CHARS = 12
 
 
 # Ligne relevée dans le PDF : « Solde au 17/11/2026 283,19 » (le solde viré au propriétaire).
@@ -69,9 +70,9 @@ def parse_rows(rows: list[dict[str, str]]) -> list[Invoice]:
         if not m or not guid:
             continue
         issued = datetime.strptime(m.group(1), "%d/%m/%Y").date()
-        # Le guid est long et opaque : le numéro lisible est la date du compte rendu.
-        number = f"CRG-{issued.isoformat()}"
-        out[number] = Invoice(number=number, issued=issued, url=row["href"])
+        # Date lisible + début du guid : deux comptes rendus du même jour restent distincts.
+        number = f"CRG-{issued.isoformat()}-{guid[:GUID_CHARS]}"
+        out[guid] = Invoice(number=number, issued=issued, url=row["href"])
     return sorted(out.values(), key=lambda i: i.issued, reverse=True)
 
 

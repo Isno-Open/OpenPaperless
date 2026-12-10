@@ -108,3 +108,22 @@ def test_remember_refuses_undeclared_keys():
     ovh = Ovh({"application_key": "AK", "application_secret": "AS"})
     with pytest.raises(ValueError, match="obtained"):
         ovh.remember("application_secret", "x")
+
+
+def test_revoked_key_is_replaced():
+    saved, prompts = {}, []
+    validated = {}
+
+    async def ask(prompt):
+        prompts.append(prompt)
+        validated["CK-NEW"] = True
+        return "ok"
+
+    ovh = Ovh(
+        {"application_key": "AK", "application_secret": "AS", "consumer_key": "CK-REVOKED"},
+        ask_code=ask,
+        save_secret=lambda k, v: saved.update({k: v}),
+        transport=fake_ovh(validated, []),
+    )
+    asyncio.run(ovh.login(None))
+    assert prompts and saved == {"consumer_key": "CK-NEW"}
