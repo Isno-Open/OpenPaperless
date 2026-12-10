@@ -21,6 +21,7 @@ from pathlib import Path
 from aiohttp import web
 from playwright.async_api import async_playwright
 
+from .connector import env_name
 from .connectors import CONNECTORS
 from .homeassistant import HomeAssistant
 from .paperless import Paperless
@@ -39,7 +40,7 @@ def env(name: str, default: str | None = None) -> str | None:
 
 
 def credentials(connector_id: str, keys: tuple[str, ...]) -> dict[str, str]:
-    return {k: os.environ.get(f"{connector_id.upper()}_{k.upper()}", "") for k in keys}
+    return {k: os.environ.get(env_name(connector_id, k), "") for k in keys}
 
 
 async def run_once(args: argparse.Namespace) -> int:
