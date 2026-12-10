@@ -7,7 +7,7 @@
 | Identifiants | `FREE_LOGIN` (identifiant `fbx...`), `FREE_PASSWORD` |
 | Code par SMS | non |
 | Historique | tout le compte (78 factures, de juillet 2020 à décembre 2026 sur le compte d'essai) |
-| Montant | les deux dernières années ; avant, le montant reste dans le PDF |
+| Données lues | date d'émission, date limite de paiement et montant TTC, lus dans le PDF |
 | État | validé le 2026-12-10 |
 
 Free Mobile a un autre espace client, donc un autre connecteur.
@@ -40,11 +40,24 @@ facture. Le connecteur y lit les montants et les associe aux factures par leur n
 ### 4. Téléchargement
 
 Chaque facture est un lien `facture_pdf.pl?...&mois=AAAAMM&no_facture=N`, téléchargé
-avec la session ouverte. Free ne donne que le mois : la facture est datée du premier du
-mois dans Paperless.
+avec la session ouverte.
+
+### 5. Lecture du PDF
+
+La liste du site ne donne que le mois, et le montant sur deux ans seulement. Le PDF, lui,
+porte tout. Le connecteur lit sa première page, dans les deux mises en page que Free a
+utilisées :
+
+| Mise en page | Date d'émission | Échéance | Montant TTC |
+|---|---|---|---|
+| depuis 2023 | « n°… du 02 Décembre 2026 » | « Somme à payer le 04 Décembre 2026 » | sur la même ligne |
+| 2020 à 2022 | « Facture n°… du 02 Juillet 2020 » | « Date limite de paiement le 04 Juillet 2020 » | première colonne de « Total facture » |
+
+Vérifié sur les 78 factures du compte d'essai : les 78 donnent les trois valeurs.
 
 ## Ce qui arrive dans Paperless
 
 - titre : `Free 2026-12 n° 1000000002` ;
 - correspondant : Free ; type : Facture ; étiquette : Abonnements ;
-- champs : Numéro de facture, et Montant quand Free le donne.
+- date : la date d'émission de la facture ;
+- champs : Numéro de facture, Montant, Échéance.
