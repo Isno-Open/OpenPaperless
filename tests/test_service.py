@@ -163,7 +163,7 @@ async def test_credentials_must_be_strings_and_reset_the_session(aiohttp_client,
     assert r.status == 200 and not session.exists()
 
 
-def test_limit_is_refused_in_service_mode(monkeypatch):
+def test_limit_is_refused_in_service_mode(monkeypatch, capsys):
     import sys
 
     from openpaperless.__main__ import main
@@ -172,6 +172,7 @@ def test_limit_is_refused_in_service_mode(monkeypatch):
     with pytest.raises(SystemExit) as e:
         main()
     assert e.value.code == 2
+    assert "--limit ne vaut qu'avec --once" in capsys.readouterr().err  # refusé, pas un service mal configuré
 
 
 def test_unreachable_mqtt_is_not_fatal(monkeypatch):
