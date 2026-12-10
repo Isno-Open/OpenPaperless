@@ -8,6 +8,7 @@ temps de reconnaissance de texte pour rien.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -22,6 +23,13 @@ create table if not exists uploaded (
     amount      text,
     document_id integer,
     at          text not null,
+    primary key (connector, number)
+);
+create table if not exists details (
+    connector text not null,
+    number    text not null,
+    issued    text not null,
+    due       text,
     primary key (connector, number)
 );
 create table if not exists runs (
@@ -55,7 +63,28 @@ class State:
                 datetime.now(UTC).isoformat(),
             ),
         )
+        # Date exacte et échéance lues dans le PDF : sans elles, l'état publié reprendrait la
+        # ligne du site (souvent le 1er du mois, sans échéance) une fois la facture déposée.
+        self.db.execute(
+            "insert or replace into details values (?, ?, ?, ?)",
+            (connector, invoice.number, invoice.issued.isoformat(), invoice.due and invoice.due.isoformat()),
+        )
         self.db.commit()
+
+    def completed(self, connector: str, invoice):
+        """La facture du site complétée par ce que son dépôt a appris (date exacte, échéance, montant)."""
+        row = self.db.execute(
+            "select issued, due from details where connector = ? and number = ?", (connector, invoice.number)
+        ).fetchone()
+        amount = self.amounts(connector).get(invoice.number)
+        if row is None and amount is None:
+            return invoice
+        return replace(
+            invoice,
+            issued=date.fromisoformat(row[0]) if row else invoice.issued,
+            due=date.fromisoformat(row[1]) if row and row[1] else invoice.due,
+            amount=amount[1] if amount else invoice.amount,
+        )
 
     def record_run(self, connector: str, ok: bool, message: str = "") -> None:
         self.db.execute(
