@@ -118,3 +118,10 @@ async def test_api_configure_run_and_code(aiohttp_client, tmp_path):
     assert (await client.post("/api/connectors/free/code", headers=h, json={"code": "1"})).status == 409
     assert (await client.get("/api/connectors/nope/run", headers=h)).status in (404, 405)
     assert (await client.post("/api/connectors/nope/run", headers=h)).status == 404
+
+
+def test_service_keeps_secrets_obtained_by_a_connector(tmp_path):
+    service = make_service(tmp_path, None)
+    service.vault.set_credentials("ovh", {"application_key": "AK", "application_secret": "AS"})
+    service.build("ovh").remember("consumer_key", "CK")
+    assert service.build("ovh").creds["consumer_key"] == "CK"

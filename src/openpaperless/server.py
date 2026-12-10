@@ -91,7 +91,8 @@ class Service:
         finally:
             self.running.discard(connector_id)
 
-    async def _run_with_browser(self, connector_id: str) -> None:
+    def build(self, connector_id: str) -> Connector:
+        """Le connecteur avec ses identifiants, sa demande d'action et la garde de ses secrets."""
         cls = CONNECTORS[connector_id]
 
         async def ask(prompt: str) -> str:
@@ -100,11 +101,14 @@ class Service:
         def save(key: str, value: str) -> None:
             self.vault.set_credentials(connector_id, {key: value})
 
-        connector = cls(
+        return cls(
             self.vault.credentials(connector_id, cls.credentials + cls.obtained),
             ask_code=ask,
             save_secret=save,
         )
+
+    async def _run_with_browser(self, connector_id: str) -> None:
+        connector = self.build(connector_id)
         async with async_playwright() as p:
             browser = await p.chromium.launch(headless=True)
             try:
