@@ -4,6 +4,7 @@ import asyncio
 import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from urllib.parse import urlparse
 
 import httpx
 import pytest
@@ -431,3 +432,12 @@ def test_upload_without_permissions_does_not_patch():
     p = Paperless("http://p", "t", transport=paperless_mock(seen, {"status": "SUCCESS", "related_document": "42"}))
     asyncio.run(p.upload(Free({"login": "a", "password": "b"}), Invoice("1", date(2026, 1, 1), "u"), b"%PDF"))
     assert not [r for r in seen if r.method == "PATCH"]
+
+
+def test_eau_idf_login_page_redirect_is_not_a_session():
+    """La redirection vers la connexion porte « espace-particuliers » dans startURL : ce n'est pas une session."""
+    from openpaperless.connectors.eau_idf import HOME
+
+    redirected = "https://connexion.leaudiledefrance.fr/s/login/?ec=302&startURL=%2Fespace-particuliers%2Fs%2F"
+    assert not HOME.search(urlparse(redirected).path)
+    assert HOME.search(urlparse("https://connexion.leaudiledefrance.fr/espace-particuliers/s/factures").path)
