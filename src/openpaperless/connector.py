@@ -106,6 +106,11 @@ def pdf_text(pdf: bytes) -> str:
     return reader.pages[0].extract_text() if reader.pages else ""
 
 
+def env_name(connector_id: str, key: str) -> str:
+    """Variable d'environnement d'un identifiant : eau-idf + login → EAU_IDF_LOGIN."""
+    return f"{connector_id}_{key}".upper().replace("-", "_")
+
+
 class Connector(ABC):
     """Base de tous les connecteurs.
 

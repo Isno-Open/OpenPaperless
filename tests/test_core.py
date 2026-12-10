@@ -291,3 +291,20 @@ def test_run_uses_enriched_invoice(tmp_path):
         run_connector(FakeBrowser(), EnrichingConnector(INVOICES), State(tmp_path / "s.sqlite"), Recorder(), None)
     )
     assert seen == [date(2026, 12, 31)] * 3
+
+
+def test_eau_idf_rows():
+    from openpaperless.connectors.eau_idf import parse_rows as eau_rows
+
+    rows = eau_rows(
+        [
+            {"num": "0925000000000001", "text": "01/05/2025\n0925000000000001\n149,85\xa0€\nPayée"},
+            {"num": "0925000000000002", "text": "04/05/2026\n0925000000000002\n454,07\xa0€\nPayée"},
+            {"num": "", "text": "04/05/2026"},  # sans numéro : ignorée
+            {"num": "0925000000000003", "text": "en cours"},  # sans date : ignorée
+        ]
+    )
+    assert [(r.number, r.issued, r.amount) for r in rows] == [
+        ("0925000000000002", date(2026, 5, 4), Decimal("454.07")),
+        ("0925000000000001", date(2025, 5, 1), Decimal("149.85")),
+    ]
