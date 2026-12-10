@@ -45,7 +45,7 @@ def test_broker_delivers_code_and_times_out():
         await asyncio.sleep(0)
         assert b.pending("free") == "Code reçu par SMS ?"
         assert b.submit("free", " 123456 ")
-        assert await waiter == "123456"
+        assert await asyncio.wait_for(waiter, 1) == "123456"  # un code perdu échoue, il ne bloque pas
         assert b.pending("free") is None
         with pytest.raises(CodeTimeout):
             await b.request("free", "encore ?", timeout=0.01)
@@ -94,6 +94,8 @@ async def test_api_configure_run_and_code(aiohttp_client, tmp_path):
     assert (free["configured"], free["enabled"], free["credentials"]) == (False, False, ["login", "password"])
 
     assert (await client.post("/api/connectors/free/run", headers=h)).status == 409  # pas d'identifiants
+    await client.put("/api/connectors/free/enabled", headers=h, json={"enabled": True})
+    assert service.enabled_ids() == []  # activé mais sans identifiants : pas planifié
     r = await client.put("/api/connectors/free/credentials", headers=h, json={"pin": "1"})
     assert r.status == 400
     r = await client.put("/api/connectors/free/credentials", headers=h, json={"login": "fbx1", "password": "x"})
