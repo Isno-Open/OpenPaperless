@@ -73,9 +73,10 @@ class Paperless:
         return obj_id
 
     async def upload(self, connector: Connector, invoice: Invoice, pdf: bytes) -> Uploaded:
-        correspondent = await self._ensure("correspondents", connector.name)
-        doc_type = await self._ensure("document_types", connector.document_type)
-        tag = await self._ensure("tags", connector.category.value)
+        c = connector.classification
+        correspondent = c.correspondent or await self._ensure("correspondents", connector.name)
+        doc_type = c.document_type or await self._ensure("document_types", connector.document_type)
+        tags = list(c.tags) if c.tags is not None else [await self._ensure("tags", connector.category.value)]
         fields: dict[str, str] = {
             str(
                 await self._ensure("custom_fields", Field.number, {"data_type": FIELD_TYPES[Field.number]})
@@ -88,20 +89,39 @@ class Paperless:
             fid = await self._ensure("custom_fields", Field.due, {"data_type": FIELD_TYPES[Field.due]})
             fields[str(fid)] = invoice.due.isoformat()
 
+        data: dict[str, str | list[str]] = {
+            "title": f"{connector.name} {invoice.issued:%Y-%m} n° {invoice.number}",
+            "created": invoice.issued.isoformat(),
+            "correspondent": str(correspondent),
+            "document_type": str(doc_type),
+            "tags": [str(t) for t in tags],
+            "custom_fields": json.dumps(fields),
+        }
+        if c.storage_path is not None:
+            data["storage_path"] = str(c.storage_path)
         r = await self.http.post(
             "/api/documents/post_document/",
             files={"document": (f"{connector.id}-{invoice.number}.pdf", pdf, "application/pdf")},
-            data={
-                "title": f"{connector.name} {invoice.issued:%Y-%m} n° {invoice.number}",
-                "created": invoice.issued.isoformat(),
-                "correspondent": str(correspondent),
-                "document_type": str(doc_type),
-                "tags": str(tag),
-                "custom_fields": json.dumps(fields),
-            },
+            data=data,
         )
         r.raise_for_status()
-        return await self._wait(r.json())
+        uploaded = await self._wait(r.json())
+        if uploaded.document_id is not None and c.has_permissions:
+            # post_document ne prend ni propriétaire ni droits : ils se posent ensuite.
+            await self._set_permissions(uploaded.document_id, c)
+        return uploaded
+
+    async def _set_permissions(self, document_id: int, c) -> None:
+        body: dict = {
+            "set_permissions": {
+                "view": {"users": list(c.view_users), "groups": list(c.view_groups)},
+                "change": {"users": list(c.change_users), "groups": list(c.change_groups)},
+            }
+        }
+        if c.owner is not None:
+            body["owner"] = c.owner
+        r = await self.http.patch(f"/api/documents/{document_id}/", json=body)
+        r.raise_for_status()
 
     async def _wait(self, task_id: str) -> Uploaded:
         """Attend la fin de l'analyse du document. Un doublon n'est pas une erreur."""
