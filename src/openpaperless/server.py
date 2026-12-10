@@ -7,6 +7,7 @@ de Paperless connaît.
     GET  /api/connectors                       liste, état, demande de code en cours
     PUT  /api/connectors/{id}/credentials      {"login": "...", "password": "..."}
     PUT  /api/connectors/{id}/enabled          {"enabled": true}
+    PUT  /api/connectors/{id}/classification   {"tags": [3], "storage_path": 2, "owner": 1, ...}
     POST /api/connectors/{id}/run              lance un passage (rend 202 tout de suite)
     POST /api/connectors/{id}/code             {"code": "123456"}
 """
@@ -23,7 +24,7 @@ from aiohttp import web
 from playwright.async_api import async_playwright
 
 from .codes import CodeBroker
-from .connector import Connector
+from .connector import Classification, Connector
 from .connectors import CONNECTORS
 from .homeassistant import Status, state_payload
 from .runner import Publisher, Uploader, run_connector
@@ -73,6 +74,8 @@ class Service:
             "code_prompt": self.broker.pending(cls.id),
             "invoices": self.state.count(cls.id),
             "last_run": self.state.last_run(cls.id),
+            "document_type": cls.document_type,
+            "classification": self.vault.classification(cls.id).to_dict(),
         }
 
     def start(self, connector_id: str) -> bool:
@@ -101,11 +104,13 @@ class Service:
         def save(key: str, value: str) -> None:
             self.vault.set_credentials(connector_id, {key: value})
 
-        return cls(
+        connector = cls(
             self.vault.credentials(connector_id, cls.credentials + cls.obtained),
             ask_code=ask,
             save_secret=save,
         )
+        connector.classification = self.vault.classification(connector_id)
+        return connector
 
     async def _run_with_browser(self, connector_id: str) -> None:
         connector = self.build(connector_id)
@@ -174,6 +179,15 @@ def build_app(service: Service, token: str) -> web.Application:
         service.vault.set_enabled(cls.id, body["enabled"])
         return web.json_response(service.describe(cls))
 
+    async def put_classification(request: web.Request) -> web.Response:
+        cls = connector_or_404(request)
+        try:
+            c = Classification.from_dict(await request.json())
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=str(e)) from e
+        service.vault.set_classification(cls.id, c)
+        return web.json_response(service.describe(cls))
+
     async def post_run(request: web.Request) -> web.Response:
         cls = connector_or_404(request)
         if not service.vault.configured(cls.id, cls.credentials):
@@ -196,6 +210,7 @@ def build_app(service: Service, token: str) -> web.Application:
     app.router.add_get("/api/connectors", list_connectors)
     app.router.add_put("/api/connectors/{id}/credentials", put_credentials)
     app.router.add_put("/api/connectors/{id}/enabled", put_enabled)
+    app.router.add_put("/api/connectors/{id}/classification", put_classification)
     app.router.add_post("/api/connectors/{id}/run", post_run)
     app.router.add_post("/api/connectors/{id}/code", post_code)
     return app

@@ -134,3 +134,17 @@ def test_env_names_are_valid_for_hyphenated_ids(tmp_path, monkeypatch):
     monkeypatch.setenv("EAU_IDF_LOGIN", "moi")
     v = Vault(tmp_path / "v.sqlite", Fernet.generate_key())
     assert v.credentials("eau-idf", ("login",)) == {"login": "moi"}
+
+
+async def test_api_classification_is_kept_and_applied(aiohttp_client, tmp_path):
+    service = make_service(tmp_path, None)
+    client = await aiohttp_client(build_app(service, TOKEN))
+    h = {"Authorization": f"Bearer {TOKEN}"}
+    r = await client.put("/api/connectors/free/classification", headers=h, json={"tags": ["x"]})
+    assert r.status == 400
+    r = await client.put("/api/connectors/free/classification", headers=h, json={"tags": [3], "owner": 1})
+    assert r.status == 200
+    assert (await r.json())["classification"]["tags"] == [3]
+    service.vault.set_credentials("free", {"login": "a", "password": "b"})
+    built = service.build("free")
+    assert built.classification.tags == (3,) and built.classification.owner == 1

@@ -383,3 +383,51 @@ def test_login_reuses_a_valid_session(cls_path, landing):
     page = SessionPage(landing)
     asyncio.run(cls({"login": "a", "password": "b"}).login(page))
     assert page.filled == []  # aucun formulaire cherché
+
+
+# --- Classement choisi par l'utilisateur ---
+
+
+def test_classification_validation():
+    from openpaperless.connector import Classification
+
+    c = Classification.from_dict({"tags": [3, 4], "storage_path": 2, "owner": 1, "view_groups": [5]})
+    assert c.tags == (3, 4) and c.storage_path == 2 and c.has_permissions
+    assert Classification.from_dict(c.to_dict()) == c
+    assert Classification.from_dict({"tags": None}).tags is None  # None : étiquette par défaut
+    assert Classification.from_dict({"tags": []}).tags == ()  # [] : aucune étiquette
+    assert not Classification().has_permissions
+    for bad in ({"couleur": 1}, {"tags": [1, "2"]}, {"owner": "1"}, {"owner": True}, {"view_users": None}):
+        with pytest.raises(ValueError):
+            Classification.from_dict(bad)
+
+
+def test_upload_applies_the_users_classification():
+    from openpaperless.connector import Classification
+
+    seen: list[httpx.Request] = []
+    p = Paperless("http://p", "t", transport=paperless_mock(seen, {"status": "SUCCESS", "related_document": "42"}))
+    free = Free({"login": "a", "password": "b"})
+    free.classification = Classification(
+        correspondent=7, document_type=8, tags=(), storage_path=9, owner=1, view_groups=(5,)
+    )
+    asyncio.run(p.upload(free, Invoice("1", date(2026, 1, 1), "u", Decimal(1)), b"%PDF"))
+    created = {json.loads(r.content)["name"] for r in seen if r.method == "POST" and "post_document" not in r.url.path}
+    assert created.isdisjoint({"Free", "Facture", "Abonnements"})  # rien d'imposé à la place du choix
+    post = next(r for r in seen if r.url.path == "/api/documents/post_document/").content.decode("latin1")
+    for field, value in (("correspondent", "7"), ("document_type", "8"), ("storage_path", "9")):
+        assert f'name="{field}"\r\n\r\n{value}\r\n' in post
+    assert 'name="tags"' not in post
+    patch = next(r for r in seen if r.method == "PATCH")
+    assert patch.url.path == "/api/documents/42/"
+    assert json.loads(patch.content) == {
+        "owner": 1,
+        "set_permissions": {"view": {"users": [], "groups": [5]}, "change": {"users": [], "groups": []}},
+    }
+
+
+def test_upload_without_permissions_does_not_patch():
+    seen: list[httpx.Request] = []
+    p = Paperless("http://p", "t", transport=paperless_mock(seen, {"status": "SUCCESS", "related_document": "42"}))
+    asyncio.run(p.upload(Free({"login": "a", "password": "b"}), Invoice("1", date(2026, 1, 1), "u"), b"%PDF"))
+    assert not [r for r in seen if r.method == "PATCH"]
