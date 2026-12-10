@@ -67,7 +67,7 @@ async def run_once(args: argparse.Namespace) -> int:
             r = await run_connector(browser, connector, state, paperless, ha, args.limit)
             failures += r.error is not None
             print(
-                f"{cid} : {r.found} factures en ligne, {r.uploaded} déposées, {r.duplicates} déjà présentes"
+                f"{cid} : {r.found} documents en ligne, {r.uploaded} déposés, {r.duplicates} déjà présents"
                 + (f", ERREUR {r.error}" if r.error else "")
             )
             if args.dry_run:

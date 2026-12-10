@@ -15,6 +15,7 @@ avec le fournisseur, la date, le montant et le numéro déjà renseignés.
 | Free (Freebox) | Abonnements | validé | depuis juillet 2020 | [free.md](docs/connectors/free.md) |
 | OVHcloud (API) | Abonnements | validé | depuis octobre 2020 | [ovh.md](docs/connectors/ovh.md) |
 | L'Eau d'Île-de-France | Énergie et eau | inventaire validé | 2 factures annuelles | [eau-idf.md](docs/connectors/eau-idf.md) |
+| Afedim (propriétaire) | Logement | inventaire validé | comptes rendus de gérance, 2 ans | [afedim.md](docs/connectors/afedim.md) |
 
 **Validé** veut dire : éprouvé de bout en bout sur un vrai compte, de la connexion au
 document rangé dans Paperless. Un connecteur imite un navigateur sur le site du
