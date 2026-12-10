@@ -116,9 +116,14 @@ def safe_publish(publisher: Publisher | None, connector: Connector, payload: str
             log.warning("%s : publication vers Home Assistant impossible (%s)", connector.id, e)
 
 
+# Le navigateur sans écran s'annonce « HeadlessChrome » : Engie (CloudFront) répond alors 403
+# avant même la connexion (constaté le 2026-12-10). On s'annonce comme un Chrome ordinaire.
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+
+
 async def open_context(browser: Browser, session: Path | None):
     """Contexte du navigateur avec la session gardée ; une session illisible est jetée."""
-    options = {"locale": "fr-FR", "viewport": {"width": 1280, "height": 900}}
+    options = {"locale": "fr-FR", "viewport": {"width": 1280, "height": 900}, "user_agent": USER_AGENT}
     if session and session.exists():
         try:
             return await browser.new_context(storage_state=str(session), **options)
