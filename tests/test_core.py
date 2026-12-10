@@ -463,8 +463,10 @@ def test_citya_documents_and_pdf():
     )
     assert to_invoice({**doc, "typeDocument": "DECOMPTE_DE_CHARGES"}).document_type == "Décompte de charges"
     assert to_invoice({**doc, "typeDocument": "AUTRE"}).document_type == "Document de copropriété"
-    text = "VILLENEUVE le 08/12/2026\nMontant de l'appel de fonds 548.10 €\nTOTAL A PAYER 548.10\n"
+    # Comme dans un vrai appel : des « TOTAL DU LOT » par poste avant le total à payer.
+    text = "VILLENEUVE le 08/12/2026\nTOTAL DU LOT 524.14 300.82\nTOTAL DU LOT 23.96 4.65\nTOTAL A PAYER 548.10\n"
     assert parse_pdf(text) == ("08/12/2026", "548.10")
+    assert parse_pdf("le 01/01/2026\nMontant de l'appel de fonds 12.30 €") == ("01/01/2026", "12.30")
     assert parse_pdf("rien") == (None, None)
 
 
