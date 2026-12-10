@@ -148,3 +148,39 @@ async def test_api_classification_is_kept_and_applied(aiohttp_client, tmp_path):
     service.vault.set_credentials("free", {"login": "a", "password": "b"})
     built = service.build("free")
     assert built.classification.tags == (3,) and built.classification.owner == 1
+
+
+async def test_credentials_must_be_strings_and_reset_the_session(aiohttp_client, tmp_path):
+    service = make_service(tmp_path, None)
+    client = await aiohttp_client(build_app(service, TOKEN))
+    h = {"Authorization": f"Bearer {TOKEN}"}
+    assert (await client.put("/api/connectors/free/credentials", headers=h, json={"password": None})).status == 400
+    assert (await client.put("/api/connectors/free/credentials", headers=h, json=["x"])).status == 400
+    session = service.session_path("free")
+    session.parent.mkdir(parents=True)
+    session.write_text("{}")
+    r = await client.put("/api/connectors/free/credentials", headers=h, json={"login": "autre", "password": "x"})
+    assert r.status == 200 and not session.exists()
+
+
+def test_limit_is_refused_in_service_mode(monkeypatch):
+    import sys
+
+    from openpaperless.__main__ import main
+
+    monkeypatch.setattr(sys, "argv", ["openpaperless", "--limit", "3"])
+    with pytest.raises(SystemExit) as e:
+        main()
+    assert e.value.code == 2
+
+
+def test_unreachable_mqtt_is_not_fatal(monkeypatch):
+    import openpaperless.__main__ as m
+
+    class Down:
+        def __init__(self, *a):
+            raise ConnectionRefusedError("broker éteint")
+
+    monkeypatch.setenv("MQTT_HOST", "nulle-part")
+    monkeypatch.setattr(m, "HomeAssistant", Down)
+    assert m.home_assistant() is None
