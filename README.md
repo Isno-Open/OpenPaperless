@@ -77,6 +77,14 @@ MQTT_PASSWORD=...
 OPENPAPERLESS_INTERVAL_HOURS=24
 ```
 
+⚠️ Paperless n'accepte que les requêtes adressées à ses noms autorisés. Si
+`PAPERLESS_URL` est réglé, ajoutez le nom interne du conteneur, sinon OpenPaperless reçoit
+« 400 Bad Request » dès qu'il dépose un document :
+
+```yaml
+      PAPERLESS_ALLOWED_HOSTS: paperless.example.lan,webserver,localhost
+```
+
 Les identifiants d'un connecteur se nomment `<CONNECTEUR>_<CLÉ>`. Ils restent dans ce
 fichier, sur votre machine.
 

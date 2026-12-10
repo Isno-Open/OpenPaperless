@@ -97,6 +97,8 @@ class Free(Connector):
 
     async def login(self, page: Page) -> None:
         await page.goto(LOGIN_URL, wait_until="networkidle")
+        if "/login" not in page.url:
+            return  # la session gardée du passage précédent est encore valable
         await self.shot(page, "connexion")
         await page.fill("input[name=login]", self.creds["login"])
         await page.fill("input[name=pass]", self.creds["password"])
