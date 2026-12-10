@@ -441,3 +441,39 @@ def test_eau_idf_login_page_redirect_is_not_a_session():
     redirected = "https://connexion.leaudiledefrance.fr/s/login/?ec=302&startURL=%2Fespace-particuliers%2Fs%2F"
     assert not HOME.search(urlparse(redirected).path)
     assert HOME.search(urlparse("https://connexion.leaudiledefrance.fr/espace-particuliers/s/factures").path)
+
+
+def test_citya_documents_and_pdf():
+    from openpaperless.connectors.citya import parse_pdf, to_invoice
+
+    doc = {
+        "nom": "20270101 - Appels de Fonds Budget 01",
+        "nomGed": "20270101000A0100000000001",
+        "dateUpload": "2026-12-08 18:44:31",
+        "extension": ".pdf",
+        "emplacement": "CABINET/2026/12/ABC",
+        "typeDocument": "APPELS_DE_FONDS",
+    }
+    inv = to_invoice(doc)
+    assert (inv.number, inv.issued, inv.due, inv.document_type) == (
+        "20270101000A0100000000001",
+        date(2026, 12, 8),
+        date(2027, 1, 1),
+        "Appel de fonds",
+    )
+    assert to_invoice({**doc, "typeDocument": "DECOMPTE_DE_CHARGES"}).document_type == "Décompte de charges"
+    assert to_invoice({**doc, "typeDocument": "AUTRE"}).document_type == "Document de copropriété"
+    text = "VILLENEUVE le 08/12/2026\nMontant de l'appel de fonds 548.10 €\nTOTAL A PAYER 548.10\n"
+    assert parse_pdf(text) == ("08/12/2026", "548.10")
+    assert parse_pdf("rien") == (None, None)
+
+
+def test_document_type_can_come_from_the_document():
+    from openpaperless.connectors.citya import Citya
+
+    seen: list[httpx.Request] = []
+    p = Paperless("http://p", "t", transport=paperless_mock(seen, {"status": "SUCCESS", "related_document": "1"}))
+    inv = Invoice("X", date(2026, 1, 1), "u", document_type="Décompte de charges")
+    asyncio.run(p.upload(Citya({"login": "a", "password": "b"}), inv, b"%PDF"))
+    created = {json.loads(r.content)["name"] for r in seen if r.method == "POST" and "post_document" not in r.url.path}
+    assert "Décompte de charges" in created and "Document de copropriété" not in created
