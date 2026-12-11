@@ -278,5 +278,7 @@ def test_only_connectors_due_are_run(tmp_path):
     assert "free" in service.due_ids(now + timedelta(days=32))  # un mois de silence au plus
     asyncio.run(service.tick(now))
     assert ran == ["ovh"]
-    assert service.describe(CONNECTORS["free"])["expected"] == {"date": "2027-01-02", "amount": 1.0}
+    described = service.describe(CONNECTORS["free"])
+    assert described["expected"] == {"date": "2027-01-02", "amount": 1.0}
+    assert described["portal"] == CONNECTORS["free"].portal
     assert service.expected("ovh") is None

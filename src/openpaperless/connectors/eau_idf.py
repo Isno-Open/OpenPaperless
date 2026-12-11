@@ -47,6 +47,7 @@ def parse_rows(rows: list[dict[str, str]]) -> list[Invoice]:
 class EauIdf(Connector):
     id = "eau-idf"
     name = "Eau d'Île-de-France"
+    portal = SPACE_URL
     category = Category.energy_water
 
     async def login(self, page: Page) -> None:

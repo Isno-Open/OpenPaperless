@@ -92,6 +92,7 @@ def parse_rows(rows: list[dict[str, str]]) -> list[Invoice]:
 class Afedim(Connector):
     id = "afedim"
     name = "Afedim"
+    portal = DOCUMENTS_URL
     category = Category.housing
     document_type = "Compte-rendu de gérance"
     flow = Flow.income  # le solde du compte rendu est viré au propriétaire

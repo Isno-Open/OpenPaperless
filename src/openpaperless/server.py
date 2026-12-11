@@ -76,6 +76,7 @@ class Service:
         return {
             "id": cls.id,
             "name": cls.name,
+            "portal": cls.portal,
             "category": cls.category.value,
             "credentials": list(cls.credentials),
             "configured": self.vault.configured(cls.id, cls.credentials),
