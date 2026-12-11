@@ -365,7 +365,7 @@ export class OpenPaperlessCard extends LitElement {
     const scale = CHART_HEIGHT / (top - bottom);
     const y = (v: number) => (top - v) * scale;
     const width = 100 / Math.max(1, months.length);
-    return html`<svg class="chart" viewBox="0 0 100 ${CHART_HEIGHT + 14}" preserveAspectRatio="none" role="img">
+    return html`<svg class="bars" viewBox="0 0 100 ${CHART_HEIGHT + 14}" preserveAspectRatio="none" role="img">
         <line class="axis" x1="0" x2="100" y1=${y(0)} y2=${y(0)}></line>
         <line class="grid" x1="0" x2="100" y1=${y(top)} y2=${y(top)}></line>
         ${stacks.map(
@@ -394,9 +394,6 @@ export class OpenPaperlessCard extends LitElement {
       --op-scroll: 320px;
     }
     ha-card {
-      height: 100%;
-      display: flex;
-      flex-direction: column;
       overflow: hidden;
     }
     .title {
@@ -408,16 +405,17 @@ export class OpenPaperlessCard extends LitElement {
     }
     .body > * {
       min-width: 0;
+      flex-shrink: 0;
     }
     td.name {
       white-space: normal;
     }
     .body {
+      box-sizing: border-box;
       padding: 8px 16px 16px;
       display: flex;
       flex-direction: column;
       gap: var(--op-gap);
-      min-height: 0;
     }
     .scroll {
       max-height: var(--op-scroll);
@@ -521,27 +519,27 @@ export class OpenPaperlessCard extends LitElement {
       border-top: 1px solid var(--divider-color);
       color: var(--secondary-text-color);
     }
-    .chart {
+    svg.bars {
       width: 100%;
       height: 200px;
     }
-    .chart .axis {
+    svg.bars .axis {
       stroke: var(--divider-color);
       stroke-width: 0.3;
     }
-    .chart .hit {
+    svg.bars .hit {
       fill: transparent;
     }
-    .chart .bar {
+    svg.bars .bar {
       cursor: pointer;
     }
-    .chart .bar:hover .hit {
+    svg.bars .bar:hover .hit {
       fill: var(--secondary-background-color);
     }
-    .chart rect.expected {
+    svg.bars rect.expected {
       opacity: 0.35;
     }
-    .chart .grid {
+    svg.bars .grid {
       stroke: var(--divider-color);
       stroke-width: 0.2;
       stroke-dasharray: 1 1;
