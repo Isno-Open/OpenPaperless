@@ -16,6 +16,7 @@ avec le fournisseur, la date, le montant et le numéro déjà renseignés.
 | OVHcloud (API) | Abonnements | validé | depuis octobre 2020 | [ovh.md](docs/connectors/ovh.md) |
 | L'Eau d'Île-de-France | Énergie et eau | inventaire validé | 2 factures annuelles | [eau-idf.md](docs/connectors/eau-idf.md) |
 | Afedim (propriétaire) | Logement | inventaire validé | comptes rendus de gérance, 2 ans | [afedim.md](docs/connectors/afedim.md) |
+| Citya (copropriétaire) | Logement | inventaire validé | appels de fonds depuis 2023 | [citya.md](docs/connectors/citya.md) |
 
 **Validé** veut dire : éprouvé de bout en bout sur un vrai compte, de la connexion au
 document rangé dans Paperless. Un connecteur imite un navigateur sur le site du

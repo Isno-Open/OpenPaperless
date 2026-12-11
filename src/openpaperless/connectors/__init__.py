@@ -2,8 +2,9 @@
 
 from ..connector import Connector
 from .afedim import Afedim
+from .citya import Citya
 from .eau_idf import EauIdf
 from .free import Free
 from .ovh import Ovh
 
-CONNECTORS: dict[str, type[Connector]] = {c.id: c for c in (Free, Ovh, EauIdf, Afedim)}
+CONNECTORS: dict[str, type[Connector]] = {c.id: c for c in (Free, Ovh, EauIdf, Afedim, Citya)}
