@@ -100,7 +100,10 @@ class Citya(Connector):
             try:
                 await page.wait_for_url(SPACE, timeout=TIMEOUT_MS)
             except PlaywrightTimeout as e:
-                raise LoginError("citya : code de connexion refusé ou expiré") from e
+                await self.shot(page, "code-refuse")
+                # Ce que la page affiche dit pourquoi (code faux, expiré, trop d'essais).
+                said = re.sub(r"\s+", " ", await page.inner_text("body"))[:300]
+                raise LoginError(f"citya : le code n'a pas ouvert la session ({said})") from e
         await page.wait_for_load_state("networkidle")
         await self.shot(page, "accueil")
 
