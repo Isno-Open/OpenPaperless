@@ -400,16 +400,21 @@ def test_afedim_rows_and_pdf():
         ]
     )
     assert len(same_day) == 2  # deux comptes rendus du même jour ne s'écrasent pas
-    # Texte réel (2026-11) : le compte propriétaire, puis le détail du mandat soldé à 0,00.
-    text = (
+    # Textes réels : le compte propriétaire, la phrase qui dit le sens, puis le mandat soldé.
+    paid = (
         "COMPTE PROPRIETAIRE - P0029628\nSolde au 18/10/2026 0,00\n039218 Montant reporté du mandat vers"
-        " compte propriétaire de la période 1 283,19\nSolde au 17/11/2026 1 283,19\nNous vous prions de trouver\n"
-        "COMPTE MANDAT N° 039218\nSolde au 18/10/2026 0,00\n17/11/2026 Montant reporté 1 283,19\n"
-        "Solde au 17/11/2026 0,00\n"
+        " compte propriétaire de la période 1 283,19\nSolde au 17/11/2026 1 283,19\nNous vous prions de trouver"
+        " la situation.\nA ce titre, nous avons le plaisir de procéder au virement du solde\n"
+        "COMPTE MANDAT N° 039218\nSolde au 17/11/2026 0,00\n"
     )
-    assert parse_pdf(text) == "1 283,19"
+    assert parse_pdf(paid) == Decimal("1283.19")
+    owed = (
+        "COMPTE PROPRIETAIRE - P0029628\nSolde au 18/05/2026 99,60\n039218 Montant reporté du mandat vers"
+        " compte propriétaire de la période 33,20\nSolde au 17/06/2026 132,80\nNous vous prions de trouver"
+        " la situation.\nA ce titre, nous vous remercions de bien vouloir régulariser la situation\n"
+    )
+    assert parse_pdf(owed) == Decimal("-33.20")  # le mois coûte 33,20 ; 132,80 est la dette cumulée
     assert parse_pdf("Solde au 17/11/2026 0,00") is None  # hors compte propriétaire : on ne devine pas
-    assert parse_pdf("rien") is None
     assert Afedim.document_type == "Compte-rendu de gérance"
     assert Afedim.reading > Connector.reading  # sa lecture a changé : les dépôts d'avant sont relus
 
