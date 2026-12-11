@@ -18,6 +18,7 @@ import asyncio
 import hmac
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 from aiohttp import web
@@ -27,7 +28,8 @@ from .codes import CodeBroker
 from .connector import Classification, Connector
 from .connectors import CONNECTORS
 from .homeassistant import Status, state_payload
-from .runner import Publisher, Uploader, run_connector, safe_publish_summary, screenshots_dir
+from .ledger import document_json, summary
+from .runner import Publisher, Uploader, ledger_records, run_connector, safe_publish_summary, screenshots_dir
 from .state import State
 from .vault import Vault
 
@@ -98,6 +100,12 @@ class Service:
         finally:
             self.running.discard(connector_id)
             self.publish_summary()
+
+    def summary(self) -> dict:
+        records = ledger_records(self.state, CONNECTORS.values())
+        out = summary(records, datetime.now(UTC).date(), self.paperless_public_url)
+        out["documents"] = [document_json(r, self.paperless_public_url) for r in records]
+        return out
 
     def publish_summary(self) -> None:
         """Le tableau de bord « Factures » de Home Assistant, recalculé depuis l'état."""
@@ -178,6 +186,11 @@ def build_app(service: Service, token: str) -> web.Application:
     async def list_connectors(request: web.Request) -> web.Response:
         return web.json_response([service.describe(c) for c in CONNECTORS.values()])
 
+    async def get_summary(request: web.Request) -> web.Response:
+        """Le registre pour l'intégration Home Assistant : chiffres du jour, et TOUS les documents
+        (l'intégration en tire l'historique mensuel, le calendrier et les nouvelles factures)."""
+        return web.json_response(service.summary())
+
     async def put_credentials(request: web.Request) -> web.Response:
         cls = connector_or_404(request)
         body = await request.json()
@@ -230,6 +243,7 @@ def build_app(service: Service, token: str) -> web.Application:
 
     app = web.Application(middlewares=[auth])
     app.router.add_get("/api/connectors", list_connectors)
+    app.router.add_get("/api/summary", get_summary)
     app.router.add_put("/api/connectors/{id}/credentials", put_credentials)
     app.router.add_put("/api/connectors/{id}/enabled", put_enabled)
     app.router.add_put("/api/connectors/{id}/classification", put_classification)
