@@ -160,9 +160,9 @@ def parse_french_date(text: str) -> date | None:
 
 
 def pdf_text(pdf: bytes) -> str:
-    """Texte de la première page d'un PDF, là où les fournisseurs mettent date et montant."""
+    """Texte de toutes les pages d'un PDF, dans l'ordre : un solde peut tomber en page 2."""
     reader = PdfReader(io.BytesIO(pdf))
-    return reader.pages[0].extract_text() if reader.pages else ""
+    return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
 def env_name(connector_id: str, key: str) -> str:

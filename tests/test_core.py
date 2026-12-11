@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlparse
 
@@ -15,7 +15,7 @@ from openpaperless.connectors.free import Free, parse_rows
 from openpaperless.homeassistant import SENSORS, Status, discovery_messages, state_payload
 from openpaperless.paperless import Paperless, Uploaded
 from openpaperless.runner import run_connector
-from openpaperless.state import State
+from openpaperless.state import State, one_year_before
 
 BASE = "https://adsl.free.fr/home.pl?id=1&idt=x"
 
@@ -171,12 +171,18 @@ class FakeConnector(Connector):
 
 
 class FakeUploader:
-    def __init__(self):
-        self.got = []
+    def __init__(self, duplicate=False, permissions_fail=False):
+        self.got, self.patched = [], []
+        self.duplicate, self.permissions_fail = duplicate, permissions_fail
 
     async def upload(self, connector, invoice, pdf):
         self.got.append(invoice.number)
-        return Uploaded(document_id=len(self.got), duplicate=False)
+        return Uploaded(document_id=len(self.got), duplicate=self.duplicate)
+
+    async def set_permissions(self, document_id, connector):
+        self.patched.append(document_id)
+        if self.permissions_fail:
+            raise RuntimeError("PATCH refusé")
 
 
 class FakePublisher:
@@ -325,9 +331,16 @@ def test_afedim_rows_and_pdf():
         ]
     )
     assert [(r.number, r.issued) for r in rows] == [
-        ("CRG-2026-11-19", date(2026, 11, 19)),
-        ("CRG-2025-01-21", date(2025, 1, 21)),
+        ("CRG-2026-11-19-AAA", date(2026, 11, 19)),
+        ("CRG-2025-01-21-BBB", date(2025, 1, 21)),
     ]
+    same_day = afedim_rows(
+        [
+            {"href": base + "GUID1", "text": "19/11/2026"},
+            {"href": base + "GUID2", "text": "19/11/2026"},
+        ]
+    )
+    assert len(same_day) == 2  # deux comptes rendus du même jour ne s'écrasent pas
     text = "Solde au 18/10/2026 0,00\nMontant reporté vers compte propriétaire 283,19\nSolde au 17/11/2026 1 283,19\n"
     assert parse_pdf(text) == "1 283,19"
     assert parse_pdf("rien") is None
@@ -413,6 +426,8 @@ def test_upload_applies_the_users_classification():
         correspondent=7, document_type=8, tags=(), storage_path=9, owner=1, view_groups=(5,)
     )
     asyncio.run(p.upload(free, Invoice("1", date(2026, 1, 1), "u", Decimal(1)), b"%PDF"))
+    assert not [r for r in seen if r.method == "PATCH"]  # les droits se posent à part
+    asyncio.run(p.set_permissions(42, free))
     created = {json.loads(r.content)["name"] for r in seen if r.method == "POST" and "post_document" not in r.url.path}
     assert created.isdisjoint({"Free", "Facture", "Abonnements"})  # rien d'imposé à la place du choix
     post = next(r for r in seen if r.url.path == "/api/documents/post_document/").content.decode("latin1")
@@ -427,11 +442,53 @@ def test_upload_applies_the_users_classification():
     }
 
 
-def test_upload_without_permissions_does_not_patch():
-    seen: list[httpx.Request] = []
-    p = Paperless("http://p", "t", transport=paperless_mock(seen, {"status": "SUCCESS", "related_document": "42"}))
-    asyncio.run(p.upload(Free({"login": "a", "password": "b"}), Invoice("1", date(2026, 1, 1), "u"), b"%PDF"))
-    assert not [r for r in seen if r.method == "PATCH"]
+def with_permissions(connector):
+    from openpaperless.connector import Classification
+
+    connector.classification = Classification(owner=1)
+    return connector
+
+
+def test_run_sets_permissions_on_created_documents_only_when_configured(tmp_path):
+    up = FakeUploader()
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES), State(tmp_path / "a.sqlite"), up, None))
+    assert up.patched == []  # aucun droit réglé : rien à poser
+    up = FakeUploader()
+    state = State(tmp_path / "b.sqlite")
+    asyncio.run(run_connector(FakeBrowser(), with_permissions(FakeConnector(INVOICES)), state, up, None))
+    assert up.patched == [1, 2, 3]
+    assert not state.permissions_pending("fake", "A")
+
+
+def test_run_leaves_a_foreign_duplicate_untouched(tmp_path):
+    """Un doublon importé à la main garde son propriétaire et ses partages."""
+    up = FakeUploader(duplicate=True)
+    connector = with_permissions(FakeConnector(INVOICES))
+    asyncio.run(run_connector(FakeBrowser(), connector, State(tmp_path / "s.sqlite"), up, None))
+    assert up.got == ["A", "B", "C"] and up.patched == []
+
+
+def test_run_retries_permissions_that_failed(tmp_path):
+    state = State(tmp_path / "s.sqlite")
+    connector = with_permissions(FakeConnector(INVOICES[2:]))
+    r = asyncio.run(run_connector(FakeBrowser(), connector, state, FakeUploader(permissions_fail=True), None))
+    assert "PATCH refusé" in r.error
+    assert state.permissions_pending("fake", "A") and "A" not in state.known("fake")
+    up = FakeUploader(duplicate=True)  # au passage suivant, Paperless le connaît déjà
+    asyncio.run(run_connector(FakeBrowser(), connector, state, up, None))
+    assert up.patched == [1] and not state.permissions_pending("fake", "A")
+
+
+def test_total_keeps_the_stored_date(tmp_path):
+    """La date du PDF prime sur celle du site, qui met souvent le 1er du mois."""
+    from openpaperless.runner import total
+
+    today = datetime.now(UTC).date()
+    exact = one_year_before(today) + timedelta(days=2)
+    listed = exact - timedelta(days=5)  # avant la fenêtre des 12 mois
+    state = State(tmp_path / "s.sqlite")
+    state.remember("fake", Invoice("A", exact, "u", Decimal(10)), 1)
+    assert total(state, "fake", [Invoice("A", listed, "u", Decimal(10))]) == Decimal(10)
 
 
 def test_eau_idf_login_page_redirect_is_not_a_session():
@@ -479,3 +536,145 @@ def test_document_type_can_come_from_the_document():
     asyncio.run(p.upload(Citya({"login": "a", "password": "b"}), inv, b"%PDF"))
     created = {json.loads(r.content)["name"] for r in seen if r.method == "POST" and "post_document" not in r.url.path}
     assert "Décompte de charges" in created and "Document de copropriété" not in created
+
+
+# --- Corrections après la revue de Codex ---
+
+
+def test_leap_day_year_before():
+    from openpaperless.state import one_year_before, twelve_months_total
+
+    assert one_year_before(date(2028, 2, 29)) == date(2027, 2, 28)
+    assert one_year_before(date(2026, 12, 10)) == date(2025, 12, 10)
+    items = [(date(2027, 3, 1), Decimal(10)), (date(2027, 2, 28), Decimal(5))]
+    assert twelve_months_total(items, date(2028, 2, 29)) == Decimal(10)
+
+
+class EnrichingFake(FakeConnector):
+    def enrich(self, invoice, pdf):
+        return Invoice(invoice.number, invoice.issued, invoice.url, invoice.amount, due=date(2026, 12, 31))
+
+
+class BrokenPublisher(FakePublisher):
+    def publish(self, connector, payload):
+        raise ConnectionError("broker injoignable")
+
+
+def test_home_assistant_failure_does_not_stop_collection(tmp_path):
+    up = FakeUploader()
+    r = asyncio.run(
+        run_connector(FakeBrowser(), FakeConnector(INVOICES), State(tmp_path / "s.sqlite"), up, BrokenPublisher())
+    )
+    assert r.error is None and up.got == ["A", "B", "C"]
+
+
+def test_published_state_uses_enriched_invoice_and_full_inventory(tmp_path):
+    from datetime import timedelta
+
+    today = date.today()
+    recent = [Invoice(n, today - timedelta(days=d), "u", Decimal(10)) for n, d in (("C", 10), ("B", 40), ("A", 70))]
+    pub = FakePublisher()
+    asyncio.run(
+        run_connector(FakeBrowser(), EnrichingFake(recent), State(tmp_path / "s.sqlite"), FakeUploader(), pub, limit=1)
+    )
+    last = pub.states[-1]
+    assert last["last_date"] == recent[0].issued.isoformat()
+    assert last["total_12m"] == 30.0  # un seul déposé (--limit 1), mais l'inventaire connaît les trois
+    pub2 = FakePublisher()
+    asyncio.run(run_connector(FakeBrowser(), EnrichingFake(recent), State(tmp_path / "t.sqlite"), FakeUploader(), pub2))
+    assert pub2.states[-1]["last_due"] == "2026-12-31"  # la facture enrichie, pas la ligne du site
+
+
+def test_unreadable_session_is_dropped(tmp_path):
+    from openpaperless.runner import open_context
+
+    session = tmp_path / "s.json"
+    session.write_text("{tronqué")
+
+    class Picky:
+        async def new_context(self, storage_state=None, **_):
+            if storage_state:
+                raise ValueError("JSON invalide")
+            return "contexte"
+
+    assert asyncio.run(open_context(Picky(), session)) == "contexte"
+    assert not session.exists()
+
+
+def test_duplicate_returns_the_existing_id():
+    seen: list[httpx.Request] = []
+    p = Paperless(
+        "http://p",
+        "t",
+        transport=paperless_mock(
+            seen, {"status": "FAILURE", "result": "Not consuming x.pdf: It is a duplicate of Free 2026-12 (#42)"}
+        ),
+    )
+    up = asyncio.run(
+        p.upload(with_permissions(Free({"login": "a", "password": "b"})), Invoice("1", date(2026, 1, 1), "u"), b"%PDF")
+    )
+    assert up == Uploaded(document_id=42, duplicate=True)
+    assert not [r for r in seen if r.method == "PATCH"]
+
+
+def test_citya_prefers_total_to_pay():
+    from openpaperless.connectors.citya import parse_pdf
+
+    text = "le 08/12/2026\nMontant de l'appel de fonds 548.10 €\nTOTAL A PAYER 448.10\n"
+    assert parse_pdf(text)[1] == "448.10"
+
+
+def test_pdf_text_reads_every_page():
+    import io
+
+    from pypdf import PdfWriter
+
+    from openpaperless.connector import pdf_text
+
+    w = PdfWriter()
+    w.add_blank_page(100, 100)
+    w.add_blank_page(100, 100)
+    buf = io.BytesIO()
+    w.write(buf)
+    import openpaperless.connector as conn
+
+    calls = []
+    real = conn.PdfReader
+
+    class Spy(real):
+        @property
+        def pages(self):
+            ps = super().pages
+            calls.append(len(ps))
+            return ps
+
+    conn.PdfReader = Spy
+    try:
+        pdf_text(buf.getvalue())
+    finally:
+        conn.PdfReader = real
+    assert calls == [2]
+
+
+def test_published_state_remembers_pdf_details_of_deposited_invoices(tmp_path):
+    state = State(tmp_path / "s.sqlite")
+    listed = Invoice("A", date(2026, 12, 1), "u")  # la ligne du site : 1er du mois, ni échéance ni montant
+    state.remember("fake", Invoice("A", date(2026, 12, 2), "u", Decimal("49.99"), due=date(2026, 12, 4)), 1)
+    pub = FakePublisher()
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector([listed]), state, FakeUploader(), pub))
+    last = pub.states[-1]
+    assert (last["last_date"], last["last_due"], last["last_amount"]) == ("2026-12-02", "2026-12-04", 49.99)
+
+
+def test_browser_does_not_announce_itself_as_headless(tmp_path):
+    from openpaperless.runner import open_context
+
+    seen = {}
+
+    class Recorder:
+        async def new_context(self, **options):
+            seen.update(options)
+            return "contexte"
+
+    asyncio.run(open_context(Recorder(), None))
+    assert "Headless" not in seen["user_agent"] and "Chrome/" in seen["user_agent"]

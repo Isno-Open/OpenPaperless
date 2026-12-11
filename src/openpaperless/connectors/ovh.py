@@ -95,10 +95,15 @@ class Ovh(Connector):
         self.remember("consumer_key", answer["consumerKey"])
 
     async def login(self, page: Page) -> None:
-        if not self.creds.get("consumer_key"):
-            await self._obtain_consumer_key()
-        else:
-            await self._get("/me")
+        if self.creds.get("consumer_key"):
+            try:
+                await self._get("/me")
+                return
+            except LoginError:
+                # Jeton gardé mais révoqué ou expiré chez OVH : on en redemande un, au lieu
+                # d'échouer à chaque passage sans rien proposer.
+                self.creds.pop("consumer_key", None)
+        await self._obtain_consumer_key()
 
     async def list_invoices(self, page: Page) -> list[Invoice]:
         ids = await self._get("/me/bill")

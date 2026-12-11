@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -27,6 +28,7 @@ class Field(StrEnum):
 
 FIELD_TYPES = {Field.amount: "monetary", Field.due: "date", Field.number: "string"}
 CURRENCY = "EUR"
+DUPLICATE_ID = re.compile(r"#(\d+)\)?\s*$")
 TASK_POLL_SECONDS = 2
 TASK_TIMEOUT_SECONDS = 600
 
@@ -107,13 +109,11 @@ class Paperless:
             data=data,
         )
         r.raise_for_status()
-        uploaded = await self._wait(r.json())
-        if uploaded.document_id is not None and c.has_permissions:
-            # post_document ne prend ni propriétaire ni droits : ils se posent ensuite.
-            await self._set_permissions(uploaded.document_id, c)
-        return uploaded
+        return await self._wait(r.json())
 
-    async def _set_permissions(self, document_id: int, c) -> None:
+    async def set_permissions(self, document_id: int, connector: Connector) -> None:
+        """Propriétaire et droits choisis pour ce fournisseur : post_document ne les prend pas."""
+        c = connector.classification
         body: dict = {
             "set_permissions": {
                 "view": {"users": list(c.view_users), "groups": list(c.view_groups)},
@@ -138,8 +138,11 @@ class Paperless:
                     document_id=task.get("related_document") and int(task["related_document"]), duplicate=False
                 )
             if status == TaskStatus.failure:
-                if "duplicate" in (task.get("result") or "").lower():
-                    return Uploaded(document_id=None, duplicate=True)
+                result = task.get("result") or ""
+                if "duplicate" in result.lower():
+                    # « It is a duplicate of Titre (#123) » : l'id du document déjà présent.
+                    m = DUPLICATE_ID.search(result)
+                    return Uploaded(document_id=int(m.group(1)) if m else None, duplicate=True)
                 raise RuntimeError(f"Paperless a refusé le document : {task.get('result')}")
             await asyncio.sleep(TASK_POLL_SECONDS)
         raise TimeoutError(f"Paperless n'a pas fini d'analyser le document (tâche {task_id})")
