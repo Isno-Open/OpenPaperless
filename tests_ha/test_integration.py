@@ -53,6 +53,7 @@ CONNECTORS = [
         "running": True,
         "invoices": 0,
         "code_prompt": "Code Bouygues Telecom reçu par SMS :",
+        "code_request": "r1",
         "last_run": None,
     },
 ]
@@ -86,9 +87,10 @@ def summary(documents):
     }
 
 
-def mock_service(aioclient_mock, documents):
+def mock_service(aioclient_mock, documents, code_request="r1"):
     aioclient_mock.clear_requests()
-    aioclient_mock.get(f"{URL}/api/connectors", json=CONNECTORS)
+    connectors = [{**c, "code_request": code_request} if c.get("code_prompt") else c for c in CONNECTORS]
+    aioclient_mock.get(f"{URL}/api/connectors", json=connectors)
     aioclient_mock.get(f"{URL}/api/summary", json=summary(documents))
     aioclient_mock.get(f"{URL}/api/documents/7/pdf", content=b"%PDF-1.7 facture")
 
@@ -311,3 +313,8 @@ async def test_a_pending_code_is_not_notified_again_after_a_reload(hass, aioclie
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert len(events) == 1
+    # Arrêt, la demande expire, une nouvelle arrive avec le même texte : elle se signale.
+    mock_service(aioclient_mock, [document("F1", "2026-11-02", 49.99)], code_request="r2")
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert len(events) == 2

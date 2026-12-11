@@ -14,7 +14,7 @@ from playwright.async_api import Browser
 from .connector import Connector, Invoice
 from .homeassistant import Status, state_payload
 from .ledger import Record, summary
-from .paperless import DocumentGone, Uploaded
+from .paperless import DocumentGone, StillProcessing, Uploaded
 from .state import State, twelve_months_total
 
 log = logging.getLogger("openpaperless")
@@ -75,9 +75,14 @@ async def run_connector(
             invoice = connector.enrich(invoice, pdf)
             enriched[invoice.number] = invoice
             retry = state.permissions_pending(connector.id, invoice.number)
-            ours = state.attempted(connector.id, invoice.number)  # dépôt déjà tenté par ce service
-            state.mark_attempt(connector.id, invoice.number)
-            up = await uploader.upload(connector, invoice, pdf)
+            # Un PDF déjà remis par ce service (analyse trop longue) : son « doublon » est le nôtre.
+            # Un échec AVANT la remise ne prouve rien : le document existant peut venir d'ailleurs.
+            ours = state.attempted(connector.id, invoice.number)
+            try:
+                up = await uploader.upload(connector, invoice, pdf)
+            except StillProcessing:
+                state.mark_attempt(connector.id, invoice.number)
+                raise
             # Droits posés sur un document que ce service vient de créer, ou qu'il avait créé
             # sans réussir à les poser. Jamais sur un doublon venu d'ailleurs (import à la main,
             # autre collecteur) : ce serait changer son propriétaire et retirer ses partages.

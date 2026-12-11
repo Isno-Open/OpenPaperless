@@ -14,7 +14,7 @@ from openpaperless.connector import Category, Connector, Invoice, parse_amount
 from openpaperless.connectors import CONNECTORS
 from openpaperless.connectors.free import Free, parse_rows
 from openpaperless.homeassistant import SENSORS, Status, discovery_messages, state_payload
-from openpaperless.paperless import Paperless, Uploaded
+from openpaperless.paperless import Paperless, StillProcessing, Uploaded
 from openpaperless.runner import run_connector
 from openpaperless.state import State, one_year_before
 
@@ -624,13 +624,39 @@ def test_a_document_paperless_created_after_a_timeout_stays_ours(tmp_path):
         async def upload(self, connector, invoice, pdf):
             if not self.got:
                 self.got.append(invoice.number)
-                raise TimeoutError("tâche Paperless trop longue")
+                raise StillProcessing("tâche Paperless trop longue")
             return await super().upload(connector, invoice, pdf)
 
     state, up = State(tmp_path / "s.sqlite"), TimeoutOnce(duplicate=True)
     asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES[2:]), state, up, None))
     asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES[2:]), state, up, None))
     assert "A" in state.known("fake") and not state.foreign("fake", "A")
+
+
+def test_a_failure_before_the_pdf_is_handed_over_proves_nothing(tmp_path):
+    """Échec avant la remise (création du correspondant, réseau) : le doublon vu ensuite peut
+    être un import à la main. Il reste étranger, donc jamais corrigé."""
+
+    class FailsBeforeSubmitting(FakeUploader):
+        async def upload(self, connector, invoice, pdf):
+            if not self.got:
+                self.got.append(invoice.number)
+                raise RuntimeError("POST /api/correspondents/ : 500")
+            return await super().upload(connector, invoice, pdf)
+
+    state, up = State(tmp_path / "s.sqlite"), FailsBeforeSubmitting(duplicate=True)
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES[2:]), state, up, None))
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES[2:]), state, up, None))
+    assert "A" in state.known("fake") and state.foreign("fake", "A")
+
+
+def test_paperless_says_when_it_kept_the_pdf_but_did_not_finish(monkeypatch):
+    import openpaperless.paperless as pl_mod
+
+    monkeypatch.setattr(pl_mod, "TASK_TIMEOUT_SECONDS", 0)
+    pl = Paperless("http://p", "t", transport=httpx.MockTransport(lambda req: httpx.Response(200, json=[])))
+    with pytest.raises(StillProcessing):
+        asyncio.run(pl._wait("t1"))
 
 
 def test_run_retries_permissions_that_failed(tmp_path):

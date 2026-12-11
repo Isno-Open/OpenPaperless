@@ -151,8 +151,8 @@ class State:
         return None if row is None else row[0]
 
     def mark_attempt(self, connector: str, number: str) -> None:
-        """Noté AVANT d'envoyer le PDF : si Paperless le crée quand même après un délai dépassé,
-        le « doublon » du passage suivant est reconnu comme un document de ce service."""
+        """Noté quand Paperless a reçu le PDF mais ne l'a pas fini à temps : il le créera quand
+        même, et le « doublon » du passage suivant est reconnu comme un document de ce service."""
         self.db.execute("insert or ignore into attempts values (?, ?)", (connector, number))
         self.db.commit()
 
