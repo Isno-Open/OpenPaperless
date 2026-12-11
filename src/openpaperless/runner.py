@@ -14,7 +14,7 @@ from playwright.async_api import Browser
 from .connector import Connector, Invoice
 from .homeassistant import Status, state_payload
 from .ledger import Record, summary
-from .paperless import Uploaded
+from .paperless import DocumentGone, Uploaded
 from .state import State, twelve_months_total
 
 log = logging.getLogger("openpaperless")
@@ -75,6 +75,8 @@ async def run_connector(
             invoice = connector.enrich(invoice, pdf)
             enriched[invoice.number] = invoice
             retry = state.permissions_pending(connector.id, invoice.number)
+            ours = state.attempted(connector.id, invoice.number)  # dépôt déjà tenté par ce service
+            state.mark_attempt(connector.id, invoice.number)
             up = await uploader.upload(connector, invoice, pdf)
             # Droits posés sur un document que ce service vient de créer, ou qu'il avait créé
             # sans réussir à les poser. Jamais sur un doublon venu d'ailleurs (import à la main,
@@ -82,7 +84,7 @@ async def run_connector(
             if up.document_id is not None and connector.classification.has_permissions and (not up.duplicate or retry):
                 state.mark_permissions_pending(connector.id, invoice.number)
                 await uploader.set_permissions(up.document_id, connector)
-            state.remember(connector.id, invoice, up.document_id, foreign=up.duplicate and not retry)
+            state.remember(connector.id, invoice, up.document_id, foreign=up.duplicate and not (retry or ours))
             report.duplicates += up.duplicate
             report.uploaded += not up.duplicate
             log.info("%s : %s déposée%s", connector.id, invoice.number, " (déjà présente)" if up.duplicate else "")
@@ -117,10 +119,18 @@ async def correct_credits(connector: Connector, state: State, uploader: Uploader
         if invoice.amount is None or invoice.amount >= 0 or before is None or before[1] <= 0:
             continue
         doc = state.own_document_id(connector.id, invoice.number)
-        if doc is not None:
-            await uploader.correct(
-                doc, connector, replace(state.completed(connector.id, invoice), amount=invoice.amount)
+        try:
+            if doc is not None:
+                await uploader.correct(
+                    doc, connector, replace(state.completed(connector.id, invoice), amount=invoice.amount)
+                )
+        except DocumentGone:
+            log.info("%s : %s supprimée de Paperless, plus rien à corriger", connector.id, invoice.number)
+        except Exception as e:  # noqa: BLE001 : un document verrouillé ne bloque pas le passage
+            log.warning(
+                "%s : %s non corrigée en avoir, reprise au passage suivant : %s", connector.id, invoice.number, e
             )
+            continue
         state.correct_amount(connector.id, invoice.number, invoice.amount)
         log.info("%s : %s corrigée en avoir (%s)", connector.id, invoice.number, invoice.amount)
 
@@ -128,19 +138,32 @@ async def correct_credits(connector: Connector, state: State, uploader: Uploader
 async def reread(connector: Connector, state: State, uploader: Uploader) -> None:
     """Relit les PDF déjà déposés quand la lecture du connecteur a changé, et corrige.
 
-    Les documents sont relus depuis Paperless, pas retéléchargés du site. Une erreur laisse
-    la version inchangée : le passage suivant reprend la relecture.
+    Les documents sont relus depuis Paperless, pas retéléchargés du site. Un document
+    supprimé de Paperless n'a plus rien à corriger. Un document en échec (droits retirés,
+    PDF illisible, Paperless indisponible) est passé sans faire échouer le passage ni
+    bloquer les nouvelles factures ; la version n'avance qu'une fois tout relu, et le
+    passage suivant relit (une correction déjà faite ne se refait pas : le montant concorde).
     """
     if state.reading(connector.id) >= connector.reading:
         return
+    failed = 0
     for number, issued, due, amount, doc in state.documents(connector.id):
         if doc is None or state.foreign(connector.id, number):
             continue
-        read = connector.enrich(Invoice(number, issued, "", amount, due), await uploader.download(doc))
-        if read.amount is not None and read.amount != amount:
-            await uploader.correct(doc, connector, read)
-            state.correct_amount(connector.id, number, read.amount)
-            log.info("%s : %s relue, montant %s au lieu de %s", connector.id, number, read.amount, amount)
+        try:
+            read = connector.enrich(Invoice(number, issued, "", amount, due), await uploader.download(doc))
+            if read.amount is not None and read.amount != amount:
+                await uploader.correct(doc, connector, read)
+                state.correct_amount(connector.id, number, read.amount)
+                log.info("%s : %s relue, montant %s au lieu de %s", connector.id, number, read.amount, amount)
+        except DocumentGone:
+            log.info("%s : %s supprimée de Paperless, rien à relire", connector.id, number)
+        except Exception as e:  # noqa: BLE001 : voir la docstring
+            failed += 1
+            log.warning("%s : %s non relue (document %s) : %s", connector.id, number, doc, e)
+    if failed:
+        log.warning("%s : %d document(s) à relire au passage suivant", connector.id, failed)
+        return
     state.set_reading(connector.id, connector.reading)
 
 
