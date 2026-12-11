@@ -48,12 +48,14 @@ SUMMARY_LABELS = (
     ("total_12m", "Sur 12 mois"),
     ("income_month", "Locatif du mois"),
 )
+RENTAL_KEY = "income_month"
 
 
 def build_config(
     entities: dict[tuple[str, str], str],
     providers: list[tuple[str, str]],
     months: list[tuple[str, str]] = (),
+    rental: bool = False,
 ) -> dict:
     """La configuration du tableau de bord. `entities` : (appareil, clé) → entity_id.
 
@@ -75,7 +77,9 @@ def build_config(
         return out | ({"title": title} if title else {})
 
     # Libellés courts : le nom de l'appareil (« Factures ») est déjà le titre de la carte.
-    figures = [{"entity": x, "name": label} for key, label in SUMMARY_LABELS if (x := e(SUMMARY_DEVICE, key))]
+    # « Locatif du mois » seulement s'il y a du locatif (un connecteur de gestion locative).
+    shown = [(k, label) for k, label in SUMMARY_LABELS if rental or k != RENTAL_KEY]
+    figures = [{"entity": x, "name": label} for key, label in shown if (x := e(SUMMARY_DEVICE, key))]
     overview: list[dict[str, Any]] = [
         {"type": "entities", "title": "Ce mois-ci", "entities": figures},
         card(View.month, "Dépenses du mois"),
@@ -166,6 +170,7 @@ async def async_update_dashboard(
     entry_id: str,
     providers: list[tuple[str, str]],
     months: list[tuple[str, str]],
+    rental: bool,
 ) -> None:
     registry = er.async_get(hass)
     prefix = f"{entry_id}_"
@@ -175,7 +180,7 @@ async def async_update_dashboard(
         # « _ » (« eau-idf »), la clé peut en avoir (« last_amount ») : on coupe au premier.
         device, _, key = ent.unique_id.removeprefix(prefix).partition("_")
         entities[(device, key)] = ent.entity_id
-    config = build_config(entities, providers, months)
+    config = build_config(entities, providers, months, rental)
     dashboard = _dashboard(hass)
     try:
         current = await dashboard.async_load(False)

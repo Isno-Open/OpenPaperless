@@ -19,7 +19,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from .api import OpenPaperlessApi
-from .const import CARD_URL, CONF_DASHBOARD, CONF_TOKEN, CONF_URL, DOMAIN
+from .const import CARD_URL, CONF_DASHBOARD, CONF_TOKEN, CONF_URL, DOMAIN, Flow
 from .coordinator import OpenPaperlessCoordinator
 from .dashboard import async_remove_dashboard, async_update_dashboard
 from .model import month_key, month_label, month_starts
@@ -71,6 +71,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: OpenPaperlessConfigEntry
                     entry.entry_id,
                     providers,
                     [(month_key(s), month_label(s)) for s in month_starts(dt_util.now().date())],
+                    any(d.flow == Flow.income for d in snap.documents),
                 )
             )
 
