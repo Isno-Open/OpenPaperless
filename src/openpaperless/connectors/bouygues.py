@@ -135,7 +135,7 @@ class Bouygues(Connector):
         r = await page.request.post(request.url, data=json.dumps(body), headers=headers)
         if r.status != 200:
             raise RuntimeError(f"bouygues : la liste des factures a répondu {r.status}")
-        return parse_invoices(await r.json())
+        return parse_invoices(await r.json())  # une réponse en erreur lève, elle ne rend pas « aucune facture »
 
     async def download(self, page: Page, invoice: Invoice) -> bytes:
         headers = {"Authorization": self._auth, "Accept": "*/*"}
@@ -181,7 +181,15 @@ def _accounts(data) -> list[dict]:
 
 
 def parse_invoices(response: dict) -> list[Invoice]:
-    """Réponse de GetInvoices → factures, la plus récente en premier."""
+    """Réponse de GetInvoices → factures, la plus récente en premier.
+
+    GraphQL répond 200 même en échec : des `errors`, ou aucun compte de facturation, sont une
+    erreur. Rendre une liste vide ferait passer le passage pour réussi, sans rien déposer.
+    """
+    if response.get("errors"):
+        raise RuntimeError(f"bouygues : GetInvoices a répondu en erreur : {str(response['errors'])[:200]}")
+    if not _accounts(response):
+        raise RuntimeError("bouygues : GetInvoices n'a rendu aucun compte de facturation (site changé ?)")
     out: dict[str, Invoice] = {}
     for account in _accounts(response):
         for f in account.get("factures") or []:
