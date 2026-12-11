@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Isno-Open/OpenPaperless/custom_components/openpaperless/attributes.schema.json",
+  "title": "LedgerAttributes",
+  "description": "Attributs du capteur « Dépenses du mois », lus par la carte openpaperless-card. Définition unique : les types TypeScript de la carte en sont engendrés (frontend/scripts/gen-types.ts) et les essais de l'intégration vérifient que le capteur la respecte.",
+  "type": "object",
+  "required": ["a_venir", "ce_mois", "dernieres", "tableau"],
+  "properties": {
+    "a_venir": { "description": "Dépenses à régler, la plus proche en premier.", "type": "array", "items": { "$ref": "#/$defs/Row" } },
+    "ce_mois": { "description": "Dépenses du mois en cours, dans l'ordre des dates.", "type": "array", "items": { "$ref": "#/$defs/Row" } },
+    "dernieres": { "description": "Documents de l'année écoulée, le plus récent en premier.", "type": "array", "items": { "$ref": "#/$defs/Row" } },
+    "tableau": { "$ref": "#/$defs/Table" }
+  },
+  "$defs": {
+    "Row": {
+      "title": "Row",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fournisseur", "date", "echeance", "montant", "numero", "pdf"],
+      "properties": {
+        "fournisseur": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "echeance": { "type": ["string", "null"], "format": "date" },
+        "montant": { "type": ["number", "null"] },
+        "numero": { "type": "string" },
+        "pdf": { "description": "Lien signé vers le PDF, valable une semaine.", "type": ["string", "null"] }
+      }
+    },
+    "MonthDocument": {
+      "title": "MonthDocument",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fournisseur", "date", "echeance", "montant", "numero", "pdf", "locatif"],
+      "properties": {
+        "fournisseur": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "echeance": { "type": ["string", "null"], "format": "date" },
+        "montant": { "type": ["number", "null"] },
+        "numero": { "type": "string" },
+        "pdf": { "type": ["string", "null"] },
+        "locatif": { "description": "Compte rendu de gérance : ni une dépense, ni vraiment un revenu.", "type": "boolean" }
+      }
+    },
+    "Cell": {
+      "title": "Cell",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["montant", "pdf"],
+      "properties": {
+        "montant": { "type": ["number", "null"] },
+        "pdf": { "type": ["string", "null"] }
+      }
+    },
+    "Month": {
+      "title": "Month",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cle", "libelle", "documents", "cellules", "prevu", "total", "prevision", "locatif"],
+      "properties": {
+        "cle": { "description": "« 2026-12 » : identifiant du mois, et de sa page.", "type": "string", "pattern": "^\\d{4}-\\d{2}$" },
+        "libelle": { "type": "string" },
+        "documents": { "type": "array", "items": { "$ref": "#/$defs/MonthDocument" } },
+        "cellules": {
+          "description": "Fournisseur → ses dépenses du mois.",
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "$ref": "#/$defs/Cell" } }
+        },
+        "prevu": {
+          "description": "Fournisseur → montant attendu et pas encore facturé (mois en cours).",
+          "type": "object",
+          "additionalProperties": { "type": "number" }
+        },
+        "total": { "type": "number" },
+        "prevision": { "description": "Total prévu du mois, s'il reste des factures attendues.", "type": ["number", "null"] },
+        "locatif": { "type": "number" }
+      }
+    },
+    "Table": {
+      "title": "Table",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fournisseurs", "liens", "locatif", "mois"],
+      "properties": {
+        "fournisseurs": { "description": "Fournisseurs de dépenses, par total décroissant.", "type": "array", "items": { "type": "string" } },
+        "liens": {
+          "description": "Fournisseur → son espace client.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "locatif": { "type": "boolean" },
+        "mois": { "description": "Le mois en cours d'abord.", "type": "array", "items": { "$ref": "#/$defs/Month" } }
+      }
+    }
+  }
+}

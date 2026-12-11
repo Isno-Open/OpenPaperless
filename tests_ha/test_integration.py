@@ -1,5 +1,9 @@
 """L'intégration de bout en bout, contre un faux service OpenPaperless."""
 
+import json
+from pathlib import Path
+
+import jsonschema
 import pytest
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.core import HomeAssistant
@@ -15,6 +19,7 @@ from custom_components.openpaperless.const import (
 )
 
 URL = "http://op:8080"
+SCHEMA = json.loads((Path(__file__).parents[1] / "custom_components/openpaperless/attributes.schema.json").read_text())
 
 
 @pytest.fixture(autouse=True)
@@ -121,6 +126,8 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
     assert hass.states.get(entity(hass, "bouygues", "code", "text")).state != "unavailable"
 
     lists = hass.states.get(entity(hass, "factures", "month_total")).attributes
+    # Le contrat de la carte : le schéma unique des attributs, d'où ses types sont engendrés.
+    jsonschema.validate(dict(lists), SCHEMA, format_checker=jsonschema.FormatChecker())
     assert [r["numero"] for r in lists["dernieres"]][:1] == ["F2"]
     assert "authSig=" in lists["dernieres"][0]["pdf"]
     assert lists["ce_mois"] == []  # ni F1 (novembre) ni F2 (2099) ne sont du mois en cours
@@ -134,20 +141,17 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
 
     dashboard = hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL]
     config = await dashboard.async_load(False)
-    overview = {c.get("title"): c.get("content", "") for c in config["views"][0]["cards"]}
-    assert (
-        "rows[-8:]" in overview["Dépenses du mois"]
-        and 'href="/openpaperless-factures/mois-' in overview["Dépenses du mois"]
-    )
-    assert (
-        "[:10]" in overview["Dernières factures"]
-        and 'href="/openpaperless-factures/mois"' in overview["Dernières factures"]
-    )
+    overview = {c.get("title"): c for c in config["views"][0]["cards"]}
+    lists_id = entity(hass, "factures", "month_total")
+    for title, view in (("Dépenses du mois", "month"), ("À payer", "upcoming"), ("Dernières factures", "recent")):
+        assert overview[title]["type"] == "custom:openpaperless-card" and overview[title]["view"] == view
+        assert overview[title]["entity"] == lists_id
+        assert overview[title]["month_path"] == "/openpaperless-factures/mois-"
     paths = [v["path"] for v in config["views"]]
     assert paths[:3] == ["vue", "mois", "fournisseurs"] and len(paths) == 3 + 13  # une sous-page par mois
     november = next(v for v in config["views"] if v["path"] == "mois-2026-11")
-    assert november["subview"] and "2026-11" in november["cards"][0]["content"]
-    assert 'href="/openpaperless-factures/mois-{{ m.cle }}"' in config["views"][1]["cards"][0]["content"]
+    assert november["subview"] and november["cards"][0]["view"] == "detail"
+    assert november["cards"][0]["month"] == "2026-11" and config["views"][1]["cards"][0]["view"] == "table"
     assert [c["title"] for c in config["views"][2]["cards"]] == ["Notifications", "Free", "Bouygues Telecom"]
     table = lists["tableau"]
     assert table["liens"] == {"Free": "https://subscribe.free.fr/login/"}  # Bouygues n'en déclare pas ici
@@ -221,3 +225,14 @@ async def test_notification_goes_to_the_phone_chosen_in_the_dashboard(hass, aioc
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert [d["title"] for d in sent] == ["Nouvelle facture"] and "20,98" in sent[0]["message"]
+
+
+async def test_the_card_is_served_and_loaded(hass, aioclient_mock, hass_client_no_auth):
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
+
+    from custom_components.openpaperless.const import CARD_URL
+
+    await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)])
+    assert any(u.startswith(f"{CARD_URL}?v=") for u in hass.data[DATA_EXTRA_MODULE_URL].urls)
+    r = await (await hass_client_no_auth()).get(CARD_URL)
+    assert r.status == 200 and "openpaperless-card" in await r.text()
