@@ -134,6 +134,15 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
 
     dashboard = hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL]
     config = await dashboard.async_load(False)
+    overview = {c.get("title"): c.get("content", "") for c in config["views"][0]["cards"]}
+    assert (
+        "rows[-8:]" in overview["Dépenses du mois"]
+        and 'href="/openpaperless-factures/mois-' in overview["Dépenses du mois"]
+    )
+    assert (
+        "[:10]" in overview["Dernières factures"]
+        and 'href="/openpaperless-factures/mois"' in overview["Dernières factures"]
+    )
     paths = [v["path"] for v in config["views"]]
     assert paths[:3] == ["vue", "mois", "fournisseurs"] and len(paths) == 3 + 13  # une sous-page par mois
     november = next(v for v in config["views"] if v["path"] == "mois-2026-11")

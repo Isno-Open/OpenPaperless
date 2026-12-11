@@ -51,11 +51,17 @@ Rien à payer pour l'instant.
 {%- endif -%}"""
 )
 
+# Une carte garde une hauteur fixe : la carte Markdown n'a pas d'ascenseur (Home Assistant
+# retire style et overflow). Les dernières lignes seulement, et un lien vers la page entière.
+CARD_ROWS = 8
+RECENT_ROWS = 10
+
 THIS_MONTH_MD = (
     """{%- set rows = state_attr('ENTITY', 'ce_mois') or [] -%}
+{%- set key = ((state_attr('ENTITY', 'tableau') or {}).get('mois') or [{}])[0].get('cle') -%}
 {%- if rows -%}
 <table width="100%"><tr><th align="left">Date</th><th align="left">Fournisseur</th><th align="right">Montant</th><th></th></tr>
-{%- for r in rows %}
+{%- for r in rows[-CARD_ROWS:] %}
 <tr><td>{{ as_timestamp(r.date) | timestamp_custom('%d/%m') }}</td><td>{{ r.fournisseur }}</td><td align="right">"""
     + money("r.montant")
     + """</td><td align="right">"""
@@ -66,6 +72,9 @@ THIS_MONTH_MD = (
     + money("rows | sum(attribute='montant')")
     + """</th><th></th></tr>
 </table>
+{%- if key %}
+<a href="MONTH_PATH{{ key }}">Tout le mois ({{ rows | count }} factures) →</a>
+{%- endif %}
 {%- else -%}
 Aucune dépense ce mois-ci.
 {%- endif -%}"""
@@ -153,14 +162,15 @@ Ce mois n'est plus dans le tableau.
 
 RECENT_MD = (
     """<table width="100%"><tr><th align="left">Date</th><th align="left">Fournisseur</th><th align="right">Montant</th><th></th></tr>
-{%- for r in (state_attr('ENTITY', 'dernieres') or [])[:30] %}
+{%- for r in (state_attr('ENTITY', 'dernieres') or [])[:RECENT_ROWS] %}
 <tr><td>{{ as_timestamp(r.date) | timestamp_custom('%d/%m/%Y') }}</td><td>{{ r.fournisseur }}</td><td align="right">{% if r.montant is not none %}"""
     + money("r.montant")
     + """{% endif %}</td><td align="right">"""
     + PDF_LINK
     + """</td></tr>
 {%- endfor %}
-</table>"""
+</table>
+<a href="TABLE_PATH">Tous les mois →</a>"""
 )
 
 
@@ -198,7 +208,13 @@ def build_config(
     figures = [{"entity": x, "name": label} for key, label in SUMMARY_LABELS if (x := e(SUMMARY_DEVICE, key))]
     overview: list[dict[str, Any]] = [
         {"type": "entities", "title": "Ce mois-ci", "entities": figures},
-        {"type": "markdown", "title": "Dépenses du mois", "content": THIS_MONTH_MD.replace("ENTITY", lists)},
+        {
+            "type": "markdown",
+            "title": "Dépenses du mois",
+            "content": THIS_MONTH_MD.replace("ENTITY", lists)
+            .replace("CARD_ROWS", str(CARD_ROWS))
+            .replace("MONTH_PATH", f"/{DASHBOARD_URL}/{MONTH_VIEW}"),
+        },
         {"type": "markdown", "title": "À payer", "content": UPCOMING_MD.replace("ENTITY", lists)},
         {
             "type": "statistics-graph",
@@ -218,7 +234,13 @@ def build_config(
             "stat_types": ["change"],
             "days_to_show": 400,
         },
-        {"type": "markdown", "title": "Dernières factures", "content": RECENT_MD.replace("ENTITY", lists)},
+        {
+            "type": "markdown",
+            "title": "Dernières factures",
+            "content": RECENT_MD.replace("ENTITY", lists)
+            .replace("RECENT_ROWS", str(RECENT_ROWS))
+            .replace("TABLE_PATH", f"/{DASHBOARD_URL}/{TABLE_VIEW}"),
+        },
     ]
     # Un calendrier par fournisseur : une couleur chacun, et chacun se masque.
     if calendars := [x for cid, _ in providers if (x := e(cid, "calendar"))]:
