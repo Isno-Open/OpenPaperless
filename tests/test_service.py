@@ -56,6 +56,24 @@ def test_broker_delivers_code_and_times_out():
     assert changes[0] == ("free", "Code reçu par SMS ?") and changes[1] == ("free", None)
 
 
+def test_each_code_request_has_its_own_id_even_with_the_same_question():
+    """Bouygues repose la même question : Home Assistant doit pouvoir voir que c'est une autre demande."""
+
+    async def scenario():
+        b = CodeBroker()
+        ids = []
+        for _ in range(2):
+            waiter = asyncio.create_task(b.request("bouygues", "Code reçu par SMS :"))
+            await asyncio.sleep(0)
+            ids.append(b.pending_id("bouygues"))
+            b.submit("bouygues", "1")
+            await waiter
+        return ids, b.pending_id("bouygues")
+
+    (first, second), after = asyncio.run(scenario())
+    assert first and second and first != second and after is None
+
+
 def test_connector_without_human_refuses_to_wait():
     with pytest.raises(CodeRequired):
         asyncio.run(Free({"login": "a", "password": "b"}).code("Code ?"))

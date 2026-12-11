@@ -71,7 +71,10 @@ async def notify(
         title, message = invoice_message(documents)
     services = targets(choice, phones(hass.services.async_services_for_domain("notify")))
     if not services:
-        persistent_notification.async_create(hass, message, title, notification_id=f"{DOMAIN}_{title}")
+        # Une notification par facture (ou par demande de code d'un fournisseur) : la suivante
+        # ne remplace pas une facture encore non lue dans la cloche.
+        key = f"code_{code_for[0]}" if code_for else "_".join(d.key for d in documents)
+        persistent_notification.async_create(hass, message, title, notification_id=f"{DOMAIN}_{key}")
         return
     for target in services:
         # « clickAction » et « url » : un appui ouvre le tableau de bord (Android et iOS).

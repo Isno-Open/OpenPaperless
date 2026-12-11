@@ -42,6 +42,11 @@ create table if not exists foreign_documents (
     number    text not null,
     primary key (connector, number)
 );
+create table if not exists attempts (
+    connector text not null,
+    number    text not null,
+    primary key (connector, number)
+);
 create table if not exists readings (
     connector text primary key,
     version   integer not null
@@ -144,6 +149,18 @@ class State:
             "select document_id from uploaded where connector = ? and number = ?", (connector, number)
         ).fetchone()
         return None if row is None else row[0]
+
+    def mark_attempt(self, connector: str, number: str) -> None:
+        """Noté quand Paperless a reçu le PDF mais ne l'a pas fini à temps : il le créera quand
+        même, et le « doublon » du passage suivant est reconnu comme un document de ce service."""
+        self.db.execute("insert or ignore into attempts values (?, ?)", (connector, number))
+        self.db.commit()
+
+    def attempted(self, connector: str, number: str) -> bool:
+        row = self.db.execute(
+            "select 1 from attempts where connector = ? and number = ?", (connector, number)
+        ).fetchone()
+        return row is not None
 
     def own_document_id(self, connector: str, number: str) -> int | None:
         """L'id Paperless d'un document que ce service a créé : seuls ceux-là se corrigent."""

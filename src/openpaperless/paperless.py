@@ -38,6 +38,21 @@ class TaskStatus(StrEnum):
     failure = "FAILURE"
 
 
+class StillProcessing(TimeoutError):
+    """Le PDF a été remis à Paperless, qui ne l'a pas fini dans le délai : il le créera
+    sans doute quand même. Ce document-là est le nôtre, même vu plus tard en doublon."""
+
+
+class DocumentGone(Exception):
+    """Le document n'existe plus dans Paperless (supprimé par l'utilisateur) : rien à corriger."""
+
+
+def _check(r: httpx.Response, document_id: int) -> None:
+    if r.status_code == httpx.codes.NOT_FOUND:
+        raise DocumentGone(document_id)
+    r.raise_for_status()
+
+
 @dataclass(frozen=True)
 class Uploaded:
     document_id: int | None
@@ -124,19 +139,19 @@ class Paperless:
         nôtres changent. Un type de document choisi dans le classement reste celui de l'utilisateur.
         """
         r = await self.http.get(f"/api/documents/{document_id}/")
-        r.raise_for_status()
+        _check(r, document_id)
         current = {str(f["field"]): f["value"] for f in r.json().get("custom_fields", [])}
         merged = current | await self._fields(invoice)
         body: dict = {"custom_fields": [{"field": int(k), "value": v} for k, v in merged.items()]}
         if connector.classification.document_type is None and invoice.document_type:
             body["document_type"] = await self._ensure("document_types", invoice.document_type)
         r = await self.http.patch(f"/api/documents/{document_id}/", json=body)
-        r.raise_for_status()
+        _check(r, document_id)
 
     async def download(self, document_id: int) -> bytes:
         """Le PDF d'origine d'un document, tel que Paperless le garde."""
         r = await self.http.get(f"/api/documents/{document_id}/download/", params={"original": "true"})
-        r.raise_for_status()
+        _check(r, document_id)
         return r.content
 
     async def set_permissions(self, document_id: int, connector: Connector) -> None:
@@ -173,4 +188,4 @@ class Paperless:
                     return Uploaded(document_id=int(m.group(1)) if m else None, duplicate=True)
                 raise RuntimeError(f"Paperless a refusé le document : {task.get('result')}")
             await asyncio.sleep(TASK_POLL_SECONDS)
-        raise TimeoutError(f"Paperless n'a pas fini d'analyser le document (tâche {task_id})")
+        raise StillProcessing(f"Paperless n'a pas fini d'analyser le document (tâche {task_id})")
