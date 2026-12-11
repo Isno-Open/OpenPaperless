@@ -29,7 +29,8 @@ from .connector import Classification, Connector
 from .connectors import CONNECTORS
 from .homeassistant import Status, state_payload
 from .ledger import document_json, summary
-from .planning import expected, expected_amount, next_check
+from .planning import expected, expected_amount, local_zone, next_check
+from .planning import today as local_today
 from .runner import Publisher, Uploader, ledger_records, run_connector, safe_publish_summary, screenshots_dir
 from .state import State
 from .vault import Vault
@@ -86,7 +87,8 @@ class Service:
             "code_request": self.broker.pending_id(cls.id),
             "invoices": self.state.count(cls.id),
             "last_run": self.state.last_run(cls.id),
-            "next_check": self.next_check(cls.id).isoformat(),
+            # Seuls les connecteurs activés et configurés passent : pour les autres, aucun passage prévu.
+            "next_check": self.next_check(cls.id).isoformat() if cls.id in self.enabled_ids() else None,
             "expected": self.expected(cls.id),
             "document_type": cls.document_type,
             "classification": self.vault.classification(cls.id).to_dict(),
@@ -105,14 +107,19 @@ class Service:
     async def _run(self, connector_id: str) -> None:
         try:
             await self._runner(connector_id)
+        except Exception as e:  # noqa: BLE001 : navigateur qui ne démarre pas, coffre illisible...
+            # Hors du passage lui-même, rien n'était enregistré : le connecteur restait dû, relancé
+            # chaque quart d'heure, et la page comme Home Assistant montraient l'état d'avant.
+            log.error("%s : le passage n'a pas pu commencer : %s", connector_id, e)
+            self.state.record_run(connector_id, ok=False, message=f"{type(e).__name__}: {e}")
         finally:
             self.running.discard(connector_id)
             self.publish_summary()
 
     def summary(self, today: date | None = None) -> dict:
-        """`today` : la date de celui qui demande (Home Assistant a son fuseau), sinon celle en UTC."""
+        """`today` : la date de celui qui demande (Home Assistant a son fuseau), sinon celle du service."""
         records = ledger_records(self.state, CONNECTORS.values())
-        out = summary(records, today or datetime.now(UTC).date(), self.paperless_public_url)
+        out = summary(records, today or local_today(), self.paperless_public_url)
         out["documents"] = [document_json(r, self.paperless_public_url) for r in records]
         return out
 
@@ -173,7 +180,7 @@ class Service:
         run = self.state.last_run(connector_id)
         issued = [d[1] for d in self.state.documents(connector_id)]
         last = None if run is None else datetime.fromisoformat(run["at"])
-        return next_check(issued, last, bool(run and run["ok"]), now or datetime.now(UTC))
+        return next_check(issued, last, bool(run and run["ok"]), now or datetime.now(UTC), local_zone())
 
     def expected(self, connector_id: str) -> dict | None:
         """La prochaine facture attendue : date et montant habituel, pour prévoir le mois."""

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Protocol
@@ -15,6 +14,7 @@ from .connector import Connector, Invoice
 from .homeassistant import Status, state_payload
 from .ledger import Record, summary
 from .paperless import DocumentGone, StillProcessing, Uploaded
+from .planning import today as local_today
 from .state import State, twelve_months_total
 
 log = logging.getLogger("openpaperless")
@@ -83,10 +83,14 @@ async def run_connector(
             except StillProcessing:
                 state.mark_attempt(connector.id, invoice.number)
                 raise
-            # Droits posés sur un document que ce service vient de créer, ou qu'il avait créé
-            # sans réussir à les poser. Jamais sur un doublon venu d'ailleurs (import à la main,
+            # Droits posés sur un document que ce service vient de créer, qu'il avait créé sans
+            # réussir à les poser, ou qu'il avait remis à Paperless sans en voir la fin. Jamais sur un doublon venu d'ailleurs (import à la main,
             # autre collecteur) : ce serait changer son propriétaire et retirer ses partages.
-            if up.document_id is not None and connector.classification.has_permissions and (not up.duplicate or retry):
+            if (
+                up.document_id is not None
+                and connector.classification.has_permissions
+                and (not up.duplicate or retry or ours)
+            ):
                 state.mark_permissions_pending(connector.id, invoice.number)
                 await uploader.set_permissions(up.document_id, connector)
             state.remember(connector.id, invoice, up.document_id, foreign=up.duplicate and not (retry or ours))
@@ -183,7 +187,7 @@ def total(state: State, connector_id: str, invoices: list[Invoice]) -> Decimal:
         # Seulement ce que l'état ignore : sa date vient du PDF, celle du site est souvent le 1er du mois.
         if i.amount is not None and i.number not in known:
             known[i.number] = (i.issued, i.amount)
-    return twelve_months_total(known.values(), datetime.now(UTC).date())
+    return twelve_months_total(known.values(), local_today())
 
 
 def ledger_records(state: State, classes) -> list[Record]:
@@ -200,7 +204,7 @@ def safe_publish_summary(publisher, state: State, classes, paperless_url: str | 
     if publisher is None or not hasattr(publisher, "publish_summary"):
         return
     try:
-        publisher.publish_summary(summary(ledger_records(state, classes), datetime.now(UTC).date(), paperless_url))
+        publisher.publish_summary(summary(ledger_records(state, classes), local_today(), paperless_url))
     except Exception as e:  # noqa: BLE001 : idem
         log.warning("publication du tableau de bord vers Home Assistant impossible (%s)", e)
 

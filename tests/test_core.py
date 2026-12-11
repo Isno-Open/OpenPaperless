@@ -133,6 +133,32 @@ def test_paperless_duplicate_is_not_an_error():
     assert up.duplicate
 
 
+def test_paperless_is_asked_before_sending_a_file_it_already_has():
+    """Paperless-ngx v3 accepte les doublons : sans cette question, un renvoi crée un second document."""
+    import hashlib
+
+    pdf = b"%PDF facture"
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if (
+            request.url.path == "/api/documents/"
+            and request.url.params.get("checksum__iexact") == hashlib.sha256(pdf).hexdigest()
+        ):
+            return httpx.Response(200, json={"results": [{"id": 179}]})
+        return paperless_mock([], {"status": "SUCCESS", "related_document": "42"}).handle_request(request)
+
+    p = Paperless("http://p", "t", transport=httpx.MockTransport(handler))
+    up = asyncio.run(p.upload(Free({"login": "a", "password": "b"}), Invoice("1", date(2026, 1, 1), "u"), pdf))
+    assert up == Uploaded(document_id=179, duplicate=True)
+    assert not any(r.url.path == "/api/documents/post_document/" for r in seen)  # rien d'envoyé
+    up = asyncio.run(
+        p.upload(Free({"login": "a", "password": "b"}), Invoice("2", date(2026, 1, 1), "u"), b"%PDF autre")
+    )
+    assert up == Uploaded(document_id=42, duplicate=False)
+
+
 def test_paperless_failure_raises():
     p = Paperless("http://p", "t", transport=paperless_mock([], {"status": "FAILURE", "result": "corrupt"}))
     with pytest.raises(RuntimeError, match="corrupt"):
@@ -631,6 +657,24 @@ def test_a_document_paperless_created_after_a_timeout_stays_ours(tmp_path):
     asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES[2:]), state, up, None))
     asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES[2:]), state, up, None))
     assert "A" in state.known("fake") and not state.foreign("fake", "A")
+
+
+def test_a_document_paperless_finished_late_gets_its_permissions(tmp_path):
+    """Remis à Paperless, fini après le délai : au passage suivant, c'est le nôtre, il reçoit
+    le propriétaire et les partages choisis."""
+
+    class TimeoutOnce(FakeUploader):
+        async def upload(self, connector, invoice, pdf):
+            if not self.got:
+                self.got.append(invoice.number)
+                raise StillProcessing("tâche Paperless trop longue")
+            return await super().upload(connector, invoice, pdf)
+
+    state, up = State(tmp_path / "s.sqlite"), TimeoutOnce(duplicate=True)
+    connector = with_permissions(FakeConnector(INVOICES[2:]))
+    asyncio.run(run_connector(FakeBrowser(), connector, state, up, None))
+    asyncio.run(run_connector(FakeBrowser(), connector, state, up, None))
+    assert up.patched == [2]
 
 
 def test_a_failure_before_the_pdf_is_handed_over_proves_nothing(tmp_path):
