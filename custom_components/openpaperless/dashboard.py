@@ -68,18 +68,6 @@ Aucune dépense ce mois-ci.
 {%- endif -%}"""
 )
 
-MONTHS_MD = (
-    """<table width="100%"><tr><th align="left">Mois</th><th align="right">Dépenses</th><th align="right">Revenus</th></tr>
-{%- for m in state_attr('ENTITY', 'mois') or [] %}
-<tr><td>{{ m.mois }}</td><td align="right">"""
-    + money("m.depenses")
-    + """</td><td align="right">"""
-    + money("m.revenus")
-    + """</td></tr>
-{%- endfor %}
-</table>"""
-)
-
 RECENT_MD = (
     """<table width="100%"><tr><th align="left">Date</th><th align="left">Fournisseur</th><th align="right">Montant</th><th></th></tr>
 {%- for r in (state_attr('ENTITY', 'dernieres') or [])[:30] %}
@@ -100,7 +88,7 @@ SUMMARY_LABELS = (
     ("next_provider", "Chez"),
     ("next_date", "Le"),
     ("total_12m", "Sur 12 mois"),
-    ("income_month", "Revenus du mois"),
+    ("income_month", "Locatif du mois"),
 )
 
 
@@ -138,7 +126,6 @@ def build_config(entities: dict[tuple[str, str], str], providers: list[tuple[str
             "stat_types": ["change"],
             "days_to_show": 400,
         },
-        {"type": "markdown", "title": "Mois par mois", "content": MONTHS_MD.replace("ENTITY", lists)},
         {"type": "markdown", "title": "Dernières factures", "content": RECENT_MD.replace("ENTITY", lists)},
     ]
     # Un calendrier par fournisseur : une couleur chacun, et chacun se masque.

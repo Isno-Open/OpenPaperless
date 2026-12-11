@@ -78,7 +78,7 @@
         "name": "Fournisseur du prochain prélèvement"
       },
       "income_month": {
-        "name": "Revenus du mois"
+        "name": "Locatif du mois"
       },
       "next_check": {
         "name": "Prochaine vérification"
