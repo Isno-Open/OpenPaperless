@@ -203,3 +203,31 @@ def test_service_gives_connectors_their_screenshot_folder(tmp_path):
     bare = make_service(tmp_path / "sans", None)
     bare.vault.set_credentials("free", {"login": "a", "password": "b"})
     assert bare.build("free").shots is None
+
+
+async def test_api_summary_lists_every_document(aiohttp_client, tmp_path):
+    from datetime import date
+    from decimal import Decimal
+
+    from openpaperless.connector import Invoice
+
+    service = make_service(tmp_path, None)
+    service.paperless_public_url = "http://p:8000"
+    service.state.remember("free", Invoice("F1", date(2020, 7, 2), "u", Decimal("19.99")), 3)
+    client = await aiohttp_client(build_app(service, TOKEN))
+    assert (await client.get("/api/summary")).status == 401
+    body = await (await client.get("/api/summary", headers={"Authorization": f"Bearer {TOKEN}"})).json()
+    assert body["documents"] == [
+        {
+            "connector": "free",
+            "provider": "Free",
+            "flow": "expense",
+            "number": "F1",
+            "issued": "2020-07-02",
+            "due": None,
+            "amount": 19.99,
+            "document_id": 3,
+            "link": "http://p:8000/documents/3/details",
+        }
+    ]
+    assert {"month_total", "due_30d", "next_amount", "attributes"} <= body.keys()

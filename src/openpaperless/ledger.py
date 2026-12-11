@@ -65,6 +65,27 @@ def _money(value: Decimal) -> float:
     return float(value.quantize(Decimal("0.01")))
 
 
+def paperless_link(record: Record, paperless_url: str | None) -> str | None:
+    if not paperless_url or record.document_id is None:
+        return None
+    return f"{paperless_url.rstrip('/')}/documents/{record.document_id}/details"
+
+
+def document_json(record: Record, paperless_url: str | None = None) -> dict:
+    """Un document déposé, tel que l'API le rend à l'intégration Home Assistant."""
+    return {
+        "connector": record.connector,
+        "provider": record.name,
+        "flow": record.flow.name,
+        "number": record.number,
+        "issued": record.issued.isoformat(),
+        "due": None if record.due is None else record.due.isoformat(),
+        "amount": None if record.amount is None else _money(record.amount),
+        "document_id": record.document_id,
+        "link": paperless_link(record, paperless_url),
+    }
+
+
 def summary(records: list[Record], today: date, paperless_url: str | None = None) -> dict:
     """L'état publié pour l'appareil « Factures » : chiffres du jour et listes en attributs."""
     expenses = monthly(records, Flow.expense)
@@ -77,9 +98,7 @@ def summary(records: list[Record], today: date, paperless_url: str | None = None
     nxt = soon[0] if soon else None
 
     def link(r: Record) -> str | None:
-        if not paperless_url or r.document_id is None:
-            return None
-        return f"{paperless_url.rstrip('/')}/documents/{r.document_id}/details"
+        return paperless_link(r, paperless_url)
 
     return {
         "month_total": _money(sum(expenses.get(this_month, {}).values(), Decimal(0))),
