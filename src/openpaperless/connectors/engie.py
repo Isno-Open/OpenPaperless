@@ -159,6 +159,13 @@ def parse_situation(data: dict) -> list[Invoice]:
     for documents in ((data.get("historiqueFacture") or {}).get("factures") or {}).values():
         for d in documents:
             found = _invoice(d.get("url"), d.get("dateFormated"), d.get("montant"), d.get("type"))
-            if found and found.number not in out:
+            if found is None:
+                continue
+            known = out.get(found.number)
+            if known is None:
                 out[found.number] = found
+            elif found.document_type == CREDIT_NOTE:
+                # La facture annuelle, déjà lue, figure aussi dans l'historique comme avoir :
+                # l'historique dit le sens, la facture annuelle garde son échéance.
+                out[found.number] = replace(known, document_type=CREDIT_NOTE, amount=found.amount)
     return sorted(out.values(), key=lambda i: i.issued, reverse=True)
