@@ -107,7 +107,7 @@ def entity(hass, device, key, domain="sensor"):
 
 
 async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
-    docs = [document("F1", "2026-11-02", 49.99, "2026-11-04", 5), document("F2", "2099-12-02", 49.99, "2099-12-15", 7)]
+    docs = [document("F1", "2026-11-02", 49.99, "2026-11-04"), document("F2", "2099-12-02", 49.99, "2099-12-15", 7)]
     entry = await setup(hass, aioclient_mock, docs)
 
     assert hass.states.get(entity(hass, "free", "last_amount")).state == "49.99"
@@ -120,10 +120,8 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
     assert hass.states.get(entity(hass, "bouygues", "code", "text")).state != "unavailable"
 
     lists = hass.states.get(entity(hass, "factures", "month_total")).attributes
-    november = next(m for m in lists["mois"] if m["mois"] == "2026-11")
-    assert november["libelle"] == "novembre 2026" and november["depenses"] == 49.99
-    assert [r["numero"] for r in november["documents"]] == ["F1"]
-    assert "authSig=" in november["documents"][0]["pdf"]
+    assert [r["numero"] for r in lists["dernieres"]][:1] == ["F2"]
+    assert "authSig=" in lists["dernieres"][0]["pdf"]
     assert lists["ce_mois"] == []  # ni F1 (novembre) ni F2 (2099) ne sont du mois en cours
 
     cal = hass.states.get(entity(hass, "free", "calendar", "calendar"))

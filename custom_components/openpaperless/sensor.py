@@ -16,7 +16,7 @@ from homeassistant.util import dt as dt_util
 from .const import CURRENCY, ConnectorStatus
 from .coordinator import OpenPaperlessCoordinator, Snapshot
 from .entity import SUMMARY_DEVICE, OpenPaperlessEntity
-from .model import Document, connector_status, latest, month_expenses, months, to_pay
+from .model import Document, connector_status, latest, month_expenses, to_pay
 from .view import pdf_link
 
 RECENT_DAYS = 365
@@ -140,7 +140,7 @@ class OpenPaperlessSummarySensor(OpenPaperlessEntity, SensorEntity):
     entity_description: SummarySensor
     # Des listes de plusieurs dizaines de lignes : utiles à l'affichage, pas à l'historique
     # (l'enregistreur refuse de toute façon des attributs de plus de 16 Ko).
-    _unrecorded_attributes = frozenset({"a_venir", "ce_mois", "mois"})
+    _unrecorded_attributes = frozenset({"a_venir", "ce_mois", "mois", "dernieres"})
 
     def __init__(self, coordinator: OpenPaperlessCoordinator, description: SummarySensor) -> None:
         super().__init__(coordinator, SUMMARY_DEVICE, description.key)
@@ -167,17 +167,14 @@ class OpenPaperlessSummarySensor(OpenPaperlessEntity, SensorEntity):
                 "pdf": pdf_link(self.hass, entry_id, d.document_id),
             }
 
+        recent = sorted(
+            (d for d in snap.documents if d.issued > today - timedelta(days=RECENT_DAYS)),
+            key=lambda d: (d.issued, d.number),
+            reverse=True,
+        )
         return {
             "a_venir": [row(d) for d in to_pay(snap.documents, today, UPCOMING_DAYS)],
             "ce_mois": [row(d) for d in month_expenses(snap.documents, today)],
-            "mois": [
-                {
-                    "mois": m.start.isoformat()[:7],
-                    "libelle": m.label,
-                    "depenses": m.expenses,
-                    "revenus": m.income,
-                    "documents": [row(d) for d in m.documents],
-                }
-                for m in months(snap.documents, today)
-            ],
+            "mois": snap.summary.get("attributes", {}).get("mois", []),
+            "dernieres": [row(d) for d in recent],
         }

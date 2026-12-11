@@ -9,7 +9,6 @@ from custom_components.openpaperless.model import (
     connector_status,
     month_expenses,
     monthly_sums,
-    months,
     new_documents,
     to_pay,
 )
@@ -81,20 +80,3 @@ def test_month_expenses_are_this_month_expenses_with_credits():
         doc("x", date(2026, 12, 4), None),  # montant inconnu
     ]
     assert [d.number for d in month_expenses(docs, today)] == ["e", "f"]
-
-
-def test_months_follow_the_calendar_with_their_documents():
-    today = date(2026, 12, 11)
-    docs = [
-        doc("e", date(2026, 12, 1), -10.33, "engie"),
-        doc("f", date(2026, 12, 2), 49.99),
-        doc("r", date(2026, 11, 19), 283.19, "afedim", Flow.income),
-        doc("x", date(2026, 10, 4), None),  # montant inconnu : listé, pas compté
-        doc("old", date(2025, 11, 2), 9.0),  # hors des 13 mois
-    ]
-    got = months(docs, today, 13)
-    assert len(got) == 13 and got[0].label == "décembre 2026" and got[-1].label == "décembre 2025"
-    assert (got[0].expenses, got[0].income, [d.number for d in got[0].documents]) == (39.66, 0.0, ["f", "e"])
-    assert (got[1].expenses, got[1].income) == (0.0, 283.19)
-    assert [d.number for d in got[2].documents] == ["x"] and got[2].expenses == 0.0
-    assert all(d.number != "old" for m in got for d in m.documents)

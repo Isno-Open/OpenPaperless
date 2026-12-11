@@ -68,29 +68,28 @@ Aucune dépense ce mois-ci.
 {%- endif -%}"""
 )
 
-# Un mois par ligne repliable : son total, puis ses documents quand on le déplie.
 MONTHS_MD = (
-    """{%- for m in state_attr('ENTITY', 'mois') or [] %}
-<details><summary><b>{{ m.libelle | capitalize }}</b> : """
+    """<table width="100%"><tr><th align="left">Mois</th><th align="right">Dépenses</th><th align="right">Revenus</th></tr>
+{%- for m in state_attr('ENTITY', 'mois') or [] %}
+<tr><td>{{ m.mois }}</td><td align="right">"""
     + money("m.depenses")
-    + """{% if m.revenus %}, revenus """
+    + """</td><td align="right">"""
     + money("m.revenus")
-    + """{% endif %}</summary>
-{%- if m.documents %}
-<table width="100%">
-{%- for r in m.documents %}
-<tr><td>{{ as_timestamp(r.date) | timestamp_custom('%d/%m') }}</td><td>{{ r.fournisseur }}</td><td align="right">{% if r.montant is not none %}"""
+    + """</td></tr>
+{%- endfor %}
+</table>"""
+)
+
+RECENT_MD = (
+    """<table width="100%"><tr><th align="left">Date</th><th align="left">Fournisseur</th><th align="right">Montant</th><th></th></tr>
+{%- for r in (state_attr('ENTITY', 'dernieres') or [])[:30] %}
+<tr><td>{{ as_timestamp(r.date) | timestamp_custom('%d/%m/%Y') }}</td><td>{{ r.fournisseur }}</td><td align="right">{% if r.montant is not none %}"""
     + money("r.montant")
     + """{% endif %}</td><td align="right">"""
     + PDF_LINK
     + """</td></tr>
 {%- endfor %}
-</table>
-{%- else %}
-Aucun document.
-{%- endif %}
-</details>
-{%- endfor %}"""
+</table>"""
 )
 
 
@@ -140,6 +139,7 @@ def build_config(entities: dict[tuple[str, str], str], providers: list[tuple[str
             "days_to_show": 400,
         },
         {"type": "markdown", "title": "Mois par mois", "content": MONTHS_MD.replace("ENTITY", lists)},
+        {"type": "markdown", "title": "Dernières factures", "content": RECENT_MD.replace("ENTITY", lists)},
     ]
     # Un calendrier par fournisseur : une couleur chacun, et chacun se masque.
     if calendars := [x for cid, _ in providers if (x := e(cid, "calendar"))]:
