@@ -138,3 +138,10 @@ def test_card_views_are_the_ones_the_card_knows():
     source = (Path(__file__).parents[1] / "frontend/src/card.ts").read_text()
     block = source[source.index("export const VIEW = {") : source.index("} as const;")]
     assert set(re.findall(r'^\s+\w+: "(\w+)",', block, re.MULTILINE)) == {v.value for v in View}
+
+
+def test_rental_line_only_with_rental():
+    entities = {("factures", "month_total"): "sensor.m", ("factures", "income_month"): "sensor.l"}
+    shown = lambda config: [x["entity"] for x in config["views"][0]["cards"][0]["entities"]]
+    assert shown(build_config(entities, [])) == ["sensor.m"]
+    assert shown(build_config(entities, [], rental=True)) == ["sensor.m", "sensor.l"]
