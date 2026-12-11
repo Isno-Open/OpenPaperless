@@ -48,12 +48,9 @@ def test_expected_amount_is_the_usual_one_and_ignores_credits():
 
     from openpaperless.planning import expected_amount
 
-    history = [
-        (date(2026, 9, 2), Decimal("49.99")),
-        (date(2026, 10, 2), Decimal("59.99")),  # mois hors norme
-        (date(2026, 10, 5), Decimal("-4.66")),  # avoir
-        (date(2026, 11, 2), Decimal("49.99")),
-        (date(2026, 12, 2), Decimal("49.99")),
-    ]
-    assert expected_amount(history) == Decimal("49.99")
+    old = [(date(2026, m, 2), Decimal("39.99")) for m in (7, 8, 9)]  # ancien tarif
+    new = [(date(2026, m, 2), Decimal("49.99")) for m in (10, 11, 12)]
+    credits = [(date(2026, 11, 5), Decimal("-4.66")), (date(2026, 12, 5), Decimal("-4.66"))]
+    # Le tarif récent, pas la moyenne de tout l'historique ; les avoirs n'y entrent pas.
+    assert expected_amount(old + new + credits) == Decimal("49.99")
     assert expected_amount([(date(2026, 12, 2), None)]) is None
