@@ -64,6 +64,8 @@ async def run_connector(
         invoices = await connector.list_invoices(page)
         report.found, report.invoices = len(invoices), invoices
         known = state.known(connector.id)
+        if not known:
+            state.set_reading(connector.id, connector.reading)  # rien à relire : tout sera lu ainsi
         # Les plus anciennes d'abord : Paperless les reçoit dans l'ordre chronologique.
         todo = [i for i in reversed(invoices) if i.number not in known]
         if limit is not None:
@@ -86,6 +88,7 @@ async def run_connector(
             log.info("%s : %s déposée%s", connector.id, invoice.number, " (déjà présente)" if up.duplicate else "")
         if uploader:
             await correct_credits(connector, state, uploader, invoices)
+            await reread(connector, state, uploader)
         state.record_run(connector.id, ok=True)
         current = [enriched.get(i.number) or state.completed(connector.id, i) for i in invoices]
         last = current[0] if current else None
@@ -120,6 +123,25 @@ async def correct_credits(connector: Connector, state: State, uploader: Uploader
             )
         state.correct_amount(connector.id, invoice.number, invoice.amount)
         log.info("%s : %s corrigée en avoir (%s)", connector.id, invoice.number, invoice.amount)
+
+
+async def reread(connector: Connector, state: State, uploader: Uploader) -> None:
+    """Relit les PDF déjà déposés quand la lecture du connecteur a changé, et corrige.
+
+    Les documents sont relus depuis Paperless, pas retéléchargés du site. Une erreur laisse
+    la version inchangée : le passage suivant reprend la relecture.
+    """
+    if state.reading(connector.id) >= connector.reading:
+        return
+    for number, issued, due, amount, doc in state.documents(connector.id):
+        if doc is None:
+            continue
+        read = connector.enrich(Invoice(number, issued, "", amount, due), await uploader.download(doc))
+        if read.amount is not None and read.amount != amount:
+            await uploader.correct(doc, connector, read)
+            state.correct_amount(connector.id, number, read.amount)
+            log.info("%s : %s relue, montant %s au lieu de %s", connector.id, number, read.amount, amount)
+    state.set_reading(connector.id, connector.reading)
 
 
 def total(state: State, connector_id: str, invoices: list[Invoice]) -> Decimal:

@@ -42,8 +42,12 @@ CATEGORY_CARD = "Comptes-rendus de gérance"
 GUID_CHARS = 12
 
 
-# Ligne relevée dans le PDF : « Solde au 17/11/2026 283,19 » (le solde viré au propriétaire).
-_FINAL_BALANCE = re.compile(r"Solde au \d{2}/\d{2}/\d{4}\s+(-?[\d\s.]*\d,\d{2})")
+# Le compte rendu a deux parties : le compte propriétaire (ce qui lui est viré), puis le détail
+# de chaque mandat, dont le dernier solde vaut 0,00 une fois le virement fait. Le montant est
+# le dernier « Solde au » du compte propriétaire seul (relevé le 2026-12-11 : 283,19 € en
+# novembre, que la première lecture, sur tout le document, rendait à 0,00).
+_OWNER_ACCOUNT = re.compile(r"COMPTE PROPRIETAIRE(.*?)(?:Nous vous prions|COMPTE MANDAT)", re.DOTALL)
+_BALANCE = re.compile(r"Solde au \d{2}/\d{2}/\d{4}\s+(-?[\d\s.]*\d,\d{2})")
 
 
 async def refuse_cookies(page: Page) -> None:
@@ -56,8 +60,9 @@ async def refuse_cookies(page: Page) -> None:
 
 
 def parse_pdf(text: str) -> str | None:
-    """Le dernier « Solde au … » du compte rendu : ce qui est viré au propriétaire."""
-    found = _FINAL_BALANCE.findall(text)
+    """Le dernier « Solde au … » du compte propriétaire : ce qui lui est viré."""
+    owner = _OWNER_ACCOUNT.search(text)
+    found = _BALANCE.findall(owner.group(1)) if owner else []
     return found[-1] if found else None
 
 
@@ -82,6 +87,7 @@ class Afedim(Connector):
     category = Category.housing
     document_type = "Compte-rendu de gérance"
     flow = Flow.income  # le solde du compte rendu est viré au propriétaire
+    reading = 2  # 2 : le solde du compte propriétaire, et non le dernier du document
 
     def enrich(self, invoice: Invoice, pdf: bytes) -> Invoice:
         amount = parse_pdf(pdf_text(pdf))
