@@ -51,6 +51,7 @@ class CodeRequired(RuntimeError):
 
 
 AskCode = Callable[[str], Awaitable[str]]
+SaveSecret = Callable[[str, str], None]
 
 
 _AMOUNT = re.compile(r"-?\d[\d\s  ]*(?:[.,]\d{1,2})?")
@@ -118,8 +119,17 @@ class Connector(ABC):
     """Nom du correspondant dans Paperless et de l'appareil dans Home Assistant."""
     category: ClassVar[Category]
     credentials: ClassVar[tuple[str, ...]] = ("login", "password")
+    """Ce que l'utilisateur saisit."""
+    obtained: ClassVar[tuple[str, ...]] = ()
+    """Ce que le connecteur obtient lui-même au premier passage (jeton d'API validé...) et garde."""
 
-    def __init__(self, creds: dict[str, str], shots: Path | None = None, ask_code: AskCode | None = None) -> None:
+    def __init__(
+        self,
+        creds: dict[str, str],
+        shots: Path | None = None,
+        ask_code: AskCode | None = None,
+        save_secret: SaveSecret | None = None,
+    ) -> None:
         missing = [k for k in self.credentials if not creds.get(k)]
         if missing:
             raise ValueError(f"{self.id} : identifiants manquants {missing}")
@@ -127,6 +137,15 @@ class Connector(ABC):
         self.shots = shots
         self._shot_no = 0
         self._ask_code = ask_code
+        self._save_secret = save_secret
+
+    def remember(self, key: str, value: str) -> None:
+        """Garde un secret obtenu par le connecteur (voir `obtained`) pour les passages suivants."""
+        if key not in self.obtained:
+            raise ValueError(f"{self.id} : {key} n'est pas déclaré dans obtained")
+        self.creds[key] = value
+        if self._save_secret:
+            self._save_secret(key, value)
 
     async def code(self, prompt: str) -> str:
         """Demande un code de sécurité à l'utilisateur et attend sa saisie."""
