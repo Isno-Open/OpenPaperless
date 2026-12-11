@@ -23,6 +23,7 @@ def integration_ready(recorder_mock, enable_custom_integrations):
     """L'enregistreur d'abord (il doit précéder Home Assistant), puis l'intégration du dépôt."""
     yield
 
+
 CONNECTORS = [
     {
         "id": "free",
@@ -121,6 +122,7 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
     lists = hass.states.get(entity(hass, "factures", "month_total")).attributes
     assert [r["numero"] for r in lists["dernieres"]][:1] == ["F2"]
     assert "authSig=" in lists["dernieres"][0]["pdf"]
+    assert lists["ce_mois"] == []  # ni F1 (novembre) ni F2 (2099) ne sont du mois en cours
 
     cal = hass.states.get(entity(hass, "factures", "calendar", "calendar"))
     assert cal.attributes["message"] == "Free 49,99 €"
@@ -140,7 +142,9 @@ async def test_new_invoice_event_and_notification(hass, aioclient_mock):
     hass.bus.async_listen(EVENT_NEW_INVOICE, events.append)
 
     # Premier relevé fait : rien d'annoncé. Une facture arrive au relevé suivant.
-    mock_service(aioclient_mock, [document("F1", "2026-11-02", 49.99), document("F2", "2026-12-02", 20.98, "2026-12-09")])
+    mock_service(
+        aioclient_mock, [document("F1", "2026-11-02", 49.99), document("F2", "2026-12-02", 20.98, "2026-12-09")]
+    )
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
 

@@ -48,6 +48,26 @@ Rien à payer pour l'instant.
 {%- endif -%}"""
 )
 
+THIS_MONTH_MD = (
+    """{%- set rows = state_attr('ENTITY', 'ce_mois') or [] -%}
+{%- if rows -%}
+<table width="100%"><tr><th align="left">Date</th><th align="left">Fournisseur</th><th align="right">Montant</th><th></th></tr>
+{%- for r in rows %}
+<tr><td>{{ as_timestamp(r.date) | timestamp_custom('%d/%m') }}</td><td>{{ r.fournisseur }}</td><td align="right">"""
+    + money("r.montant")
+    + """</td><td align="right">"""
+    + PDF_LINK
+    + """</td></tr>
+{%- endfor %}
+<tr><th align="left" colspan="2">Total</th><th align="right">"""
+    + money("rows | sum(attribute='montant')")
+    + """</th><th></th></tr>
+</table>
+{%- else -%}
+Aucune dépense ce mois-ci.
+{%- endif -%}"""
+)
+
 MONTHS_MD = (
     """<table width="100%"><tr><th align="left">Mois</th><th align="right">Dépenses</th><th align="right">Revenus</th></tr>
 {%- for m in state_attr('ENTITY', 'mois') or [] %}
@@ -98,6 +118,7 @@ def build_config(entities: dict[tuple[str, str], str], providers: list[tuple[str
     figures = [{"entity": x, "name": label} for key, label in SUMMARY_LABELS if (x := e(SUMMARY_DEVICE, key))]
     overview: list[dict[str, Any]] = [
         {"type": "entities", "title": "Ce mois-ci", "entities": figures},
+        {"type": "markdown", "title": "Dépenses du mois", "content": THIS_MONTH_MD.replace("ENTITY", lists)},
         {"type": "markdown", "title": "À payer", "content": UPCOMING_MD.replace("ENTITY", lists)},
         {
             "type": "statistics-graph",

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from .const import ConnectorStatus, Flow
@@ -73,6 +73,27 @@ def new_documents(documents: list[Document], seen: set[str] | None) -> list[Docu
     if seen is None:
         return []
     return sorted((d for d in documents if d.key not in seen), key=lambda d: (d.issued, d.key))
+
+
+def to_pay(documents: list[Document], today: date, days: int) -> list[Document]:
+    """Les dépenses à régler dans les `days` jours, la plus proche en premier.
+
+    Un avoir (montant négatif) a une date de remboursement, pas une échéance : il n'y est pas.
+    """
+    horizon = today + timedelta(days=days)
+    found = (
+        d
+        for d in documents
+        if d.flow == Flow.expense and d.due and today <= d.due <= horizon and d.amount is not None and d.amount > 0
+    )
+    return sorted(found, key=lambda d: (d.due, d.provider))
+
+
+def month_expenses(documents: list[Document], today: date) -> list[Document]:
+    """Les dépenses du mois en cours, avoirs compris, dans l'ordre des dates."""
+    month = month_start(today)
+    found = (d for d in documents if d.flow == Flow.expense and d.amount is not None and month_start(d.issued) == month)
+    return sorted(found, key=lambda d: (d.issued, d.provider))
 
 
 def month_start(day: date) -> date:
