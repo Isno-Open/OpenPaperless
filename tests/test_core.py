@@ -756,6 +756,15 @@ def test_bouygues_parse_invoices():
     assert first.url == "/comptes-facturation/1/factures/11000000001126"
 
 
+def test_bouygues_graphql_errors_are_not_an_empty_list():
+    from openpaperless.connectors.bouygues import parse_invoices
+
+    with pytest.raises(RuntimeError, match="erreur"):
+        parse_invoices({"errors": [{"message": "400 Bad Request"}], "data": None})
+    with pytest.raises(RuntimeError, match="aucun compte"):
+        parse_invoices({"data": {}})
+
+
 def test_bouygues_recognises_the_sites_invoice_query():
     from openpaperless.connectors.bouygues import is_invoices_query
 
