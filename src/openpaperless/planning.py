@@ -73,6 +73,11 @@ def today() -> date:
     return datetime.now(local_zone()).date()
 
 
+def is_daytime(at: datetime, tz: tzinfo) -> bool:
+    """`at` tombe-t-il de jour, à l'heure locale `tz` ?"""
+    return DAY_STARTS <= at.astimezone(tz).time() < DAY_ENDS
+
+
 def daytime(at: datetime, tz: tzinfo) -> datetime:
     """`at`, ou le début de la journée suivante (heure locale `tz`) s'il tombe la nuit."""
     local = at.astimezone(tz)

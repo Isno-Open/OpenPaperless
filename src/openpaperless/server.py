@@ -29,7 +29,7 @@ from .connector import Classification, Connector
 from .connectors import CONNECTORS
 from .homeassistant import Status, state_payload
 from .ledger import document_json, summary
-from .planning import expected, expected_amount, local_zone, next_check
+from .planning import expected, expected_amount, is_daytime, local_zone, next_check
 from .planning import today as local_today
 from .runner import Publisher, Uploader, ledger_records, run_connector, safe_publish_summary, screenshots_dir
 from .state import State
@@ -192,7 +192,11 @@ class Service:
         return {"date": day.isoformat(), "amount": None if amount is None else float(amount)}
 
     def due_ids(self, now: datetime) -> list[str]:
-        """Les connecteurs activés dont le passage est dû."""
+        """Les connecteurs activés dont le passage est dû. La nuit, aucun : un passage en retard
+        (service redémarré, premier passage) attend le matin, car il peut demander un code.
+        « Récupérer », lancé par l'utilisateur, ne passe pas par ici."""
+        if not is_daytime(now, local_zone()):
+            return []
         return [cid for cid in self.enabled_ids() if self.next_check(cid, now) <= now]
 
     async def schedule(self) -> None:
