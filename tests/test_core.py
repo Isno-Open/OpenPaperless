@@ -762,3 +762,58 @@ def test_bouygues_recognises_the_sites_invoice_query():
     assert is_invoices_query(json.dumps({"operationName": "GetInvoices", "variables": {"n": 10}}))
     assert not is_invoices_query(json.dumps({"operationName": "SearchInvoicesOrCreditNotes"}))
     assert not is_invoices_query("pas du json") and not is_invoices_query(None)
+
+
+# --- Engie : réponse de situation-comptable/facture (forme relevée le 2026-12-11, valeurs inventées) ---
+
+
+def engie_url(doc: str) -> str:
+    return (
+        "https%3A%2F%2Fassap-archivage.gdfsuez.net%3A8443%2F%2Fassap%2Farchivelink%2Fprdpagnr"
+        f"%3Fget%26pVersion%3D0046%26contRep%3DP3%26docId%3D{doc}"
+    )
+
+
+ENGIE_RESPONSE = {
+    "factureAnnuelle": {
+        "dateEmission": "1 Décembre 2026",
+        "dateEcheance": "15 Décembre 2026",
+        "montant": "10.33",
+        "url": engie_url("annuelle-2026"),
+    },
+    "historiqueFacture": {
+        "factures": {
+            "2026": [
+                {
+                    "dateFormated": "31 Octobre 2026",
+                    "type": "NEGATIVE",
+                    "montant": "-50.00",
+                    "url": engie_url("avoir-1"),
+                }
+            ],
+            "2025": [
+                {
+                    "dateFormated": "2 Décembre 2025",
+                    "type": "SOUSCRIPTION",
+                    "montant": "22.74",
+                    "url": engie_url("souscr"),
+                },
+                {"dateFormated": "date illisible", "type": None, "montant": "1.00", "url": engie_url("x")},
+            ],
+            "2023": [
+                {"dateFormated": "2 Novembre 2023", "type": None, "montant": "77.90", "url": engie_url("annuelle-2026")}
+            ],
+        }
+    },
+}
+
+
+def test_engie_parse_situation():
+    from openpaperless.connectors.engie import parse_situation
+
+    got = parse_situation(ENGIE_RESPONSE)
+    assert [i.number for i in got] == ["annuelle-2026", "avoir-1", "souscr"]  # un docId une fois, date lisible
+    annual, credit, subscription = got
+    assert (annual.issued, annual.due, annual.amount) == (date(2026, 12, 1), date(2026, 12, 15), Decimal("10.33"))
+    assert annual.document_type is None and subscription.document_type is None
+    assert (credit.amount, credit.document_type) == (Decimal("-50.00"), "Avoir")  # en faveur du client
