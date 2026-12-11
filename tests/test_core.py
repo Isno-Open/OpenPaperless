@@ -566,6 +566,7 @@ def test_run_retries_permissions_that_failed(tmp_path):
     up = FakeUploader(duplicate=True)  # au passage suivant, Paperless le connaît déjà
     asyncio.run(run_connector(FakeBrowser(), connector, state, up, None))
     assert up.patched == [1] and not state.permissions_pending("fake", "A")
+    assert not state.foreign("fake", "A")  # créé par ce service : il reste corrigeable
 
 
 def test_total_keeps_the_stored_date(tmp_path):
