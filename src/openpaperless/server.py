@@ -29,7 +29,7 @@ from .connector import Classification, Connector
 from .connectors import CONNECTORS
 from .homeassistant import Status, state_payload
 from .ledger import document_json, summary
-from .planning import next_check
+from .planning import expected, expected_amount, next_check
 from .runner import Publisher, Uploader, ledger_records, run_connector, safe_publish_summary, screenshots_dir
 from .state import State
 from .vault import Vault
@@ -85,6 +85,7 @@ class Service:
             "invoices": self.state.count(cls.id),
             "last_run": self.state.last_run(cls.id),
             "next_check": self.next_check(cls.id).isoformat(),
+            "expected": self.expected(cls.id),
             "document_type": cls.document_type,
             "classification": self.vault.classification(cls.id).to_dict(),
         }
@@ -170,6 +171,15 @@ class Service:
         issued = [d[1] for d in self.state.documents(connector_id)]
         last = None if run is None else datetime.fromisoformat(run["at"])
         return next_check(issued, last, bool(run and run["ok"]), now or datetime.now(UTC))
+
+    def expected(self, connector_id: str) -> dict | None:
+        """La prochaine facture attendue : date et montant habituel, pour prévoir le mois."""
+        docs = self.state.documents(connector_id)
+        day = expected([d[1] for d in docs])
+        if day is None:
+            return None
+        amount = expected_amount([(d[1], d[3]) for d in docs])
+        return {"date": day.isoformat(), "amount": None if amount is None else float(amount)}
 
     def due_ids(self, now: datetime) -> list[str]:
         """Les connecteurs activés dont le passage est dû."""

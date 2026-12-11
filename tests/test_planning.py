@@ -41,3 +41,19 @@ def test_first_run_failure_and_unknown_rhythm():
     assert next_check(MONTHLY, None, True, now) == now
     assert next_check(MONTHLY, at(2026, 12, 3), False, now) == at(2026, 12, 3) + RETRY  # échec : demain
     assert next_check([date(2026, 12, 2)], at(2026, 12, 3), True, now) == at(2026, 12, 3) + RETRY
+
+
+def test_expected_amount_is_the_usual_one_and_ignores_credits():
+    from decimal import Decimal
+
+    from openpaperless.planning import expected_amount
+
+    history = [
+        (date(2026, 9, 2), Decimal("49.99")),
+        (date(2026, 10, 2), Decimal("59.99")),  # mois hors norme
+        (date(2026, 10, 5), Decimal("-4.66")),  # avoir
+        (date(2026, 11, 2), Decimal("49.99")),
+        (date(2026, 12, 2), Decimal("49.99")),
+    ]
+    assert expected_amount(history) == Decimal("49.99")
+    assert expected_amount([(date(2026, 12, 2), None)]) is None
