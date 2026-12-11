@@ -22,7 +22,7 @@ from .const import (
     SCAN_INTERVAL,
 )
 from .history import import_statistics
-from .model import Document, new_documents
+from .model import Document, new_documents, succeeded
 from .notifications import notify
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,6 +45,7 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
         self._store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}.seen")
         self._seen: set[str] | None = None
         self._prompts: dict[str, str | None] = {}
+        self._ready: set[str] = set()
         # Fournisseurs dont les nouvelles factures se notifient : tenu par leurs interrupteurs.
         self.notify_new: dict[str, bool] = {}
         # Où partent les notifications : tenu par la liste « Notifier sur » du tableau de bord.
@@ -61,6 +62,10 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
             self._seen = set(stored["seen"]) if stored else None
             # Codes déjà signalés : un redémarrage ou un rechargement ne les renotifie pas.
             self._prompts = dict(stored.get("prompts", {})) if stored else {}
+            # Fournisseurs en place (un passage réussi) ; une ancienne sauvegarde sans cette liste
+            # les déduit des documents déjà vus.
+            if stored:
+                self._ready = set(stored.get("ready", {key.split(":", 1)[0] for key in stored["seen"]}))
             self._loaded = True
         try:
             connectors = await self.api.connectors()
@@ -82,7 +87,7 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
         if not self.ready:
             return
         options = self.config_entry.options
-        fresh = new_documents(snap.documents, self._seen)
+        fresh = new_documents(snap.documents, self._seen, self._ready)
         for d in fresh:
             self.hass.bus.async_fire(
                 EVENT_NEW_INVOICE,
@@ -111,6 +116,7 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
                     await notify(self.hass, self.notify_choice, [], code_for=(c["name"], prompt))
             prompts[cid] = request if prompt else None
         seen = {d.key for d in snap.documents}
-        if seen != self._seen or prompts != self._prompts:
-            self._seen, self._prompts = seen, prompts
-            await self._store.async_save({"seen": sorted(seen), "prompts": prompts})
+        ready = self._ready | succeeded(snap.connectors)
+        if seen != self._seen or prompts != self._prompts or ready != self._ready:
+            self._seen, self._prompts, self._ready = seen, prompts, ready
+            await self._store.async_save({"seen": sorted(seen), "prompts": prompts, "ready": sorted(ready)})
