@@ -88,6 +88,8 @@ class Afedim(Connector):
     async def login(self, page: Page) -> None:
         await page.goto(LOGIN_URL, wait_until="networkidle")
         await refuse_cookies(page)
+        if HOME.search(page.url):
+            return  # la session gardée du passage précédent est encore valable
         await self.shot(page, "connexion")
         await page.fill("#_userid", self.creds["login"])
         await page.fill("#_pwduser", self.creds["password"])
