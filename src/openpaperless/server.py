@@ -18,7 +18,7 @@ import asyncio
 import hmac
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from aiohttp import web
@@ -29,9 +29,13 @@ from .connector import Classification, Connector
 from .connectors import CONNECTORS
 from .homeassistant import Status, state_payload
 from .ledger import document_json, summary
+from .planning import next_check
 from .runner import Publisher, Uploader, ledger_records, run_connector, safe_publish_summary, screenshots_dir
 from .state import State
 from .vault import Vault
+
+SCHEDULE_TICK = timedelta(minutes=15)
+"""Fréquence à laquelle le service regarde si un passage est dû ; aucun site n'est contacté."""
 
 log = logging.getLogger("openpaperless")
 
@@ -80,6 +84,7 @@ class Service:
             "code_prompt": self.broker.pending(cls.id),
             "invoices": self.state.count(cls.id),
             "last_run": self.state.last_run(cls.id),
+            "next_check": self.next_check(cls.id).isoformat(),
             "document_type": cls.document_type,
             "classification": self.vault.classification(cls.id).to_dict(),
         }
@@ -159,14 +164,25 @@ class Service:
             if self.vault.enabled(c.id, c.id in self.default_enabled) and self.vault.configured(c.id, c.credentials)
         ]
 
-    async def schedule(self, interval_hours: float) -> None:
-        """Un passage de chaque connecteur activé, puis attente ; un connecteur à la fois."""
+    def next_check(self, connector_id: str, now: datetime | None = None) -> datetime:
+        """Le prochain passage prévu, autour de la date attendue de la prochaine facture."""
+        run = self.state.last_run(connector_id)
+        issued = [d[1] for d in self.state.documents(connector_id)]
+        last = None if run is None else datetime.fromisoformat(run["at"])
+        return next_check(issued, last, bool(run and run["ok"]), now or datetime.now(UTC))
+
+    def due_ids(self, now: datetime) -> list[str]:
+        """Les connecteurs activés dont le passage est dû."""
+        return [cid for cid in self.enabled_ids() if self.next_check(cid, now) <= now]
+
+    async def schedule(self) -> None:
+        """Passe chez chaque connecteur activé quand son passage est dû ; un connecteur à la fois."""
         while True:
-            for cid in self.enabled_ids():
+            for cid in self.due_ids(datetime.now(UTC)):
                 if self.start(cid):
                     while cid in self.running:
                         await asyncio.sleep(1)
-            await asyncio.sleep(interval_hours * 3600)
+            await asyncio.sleep(SCHEDULE_TICK.total_seconds())
 
 
 def build_app(service: Service, token: str) -> web.Application:

@@ -81,9 +81,14 @@ FREE_PASSWORD=...
 MQTT_HOST=192.168.1.10
 MQTT_USER=...
 MQTT_PASSWORD=...
-# Facultatif : un passage toutes les N heures (24 par défaut)
-OPENPAPERLESS_INTERVAL_HOURS=24
 ```
+
+Pas de passage à heure fixe : chaque fournisseur est visité autour de la date où sa
+prochaine facture est attendue, d'après l'écart habituel entre ses documents. Dans cette
+fenêtre, un passage par jour jusqu'à ce qu'elle arrive ; en dehors, aucun, sauf un passage
+par mois au plus tard (avoirs, documents hors rythme). Chaque passage est une connexion,
+parfois un code : le service n'en demande pas pour rien. Le bouton « Récupérer » reste là
+pour passer tout de suite.
 
 ⚠️ Paperless n'accepte que les requêtes adressées à ses noms autorisés. Si
 `PAPERLESS_URL` est réglé, ajoutez le nom interne du conteneur, sinon OpenPaperless reçoit
