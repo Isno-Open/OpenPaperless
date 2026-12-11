@@ -273,6 +273,9 @@ def build_config(
         }
         for cid, name in providers
     ]
+    # Où partent les notifications : une liste, en tête des fournisseurs et de leurs interrupteurs.
+    if target := e(SUMMARY_DEVICE, "notify_target"):
+        cards = [{"type": "entities", "title": "Notifications", "entities": [target]}, *cards]
     return {
         "title": TITLE,
         "views": [

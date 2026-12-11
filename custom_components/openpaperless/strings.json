@@ -21,10 +21,9 @@
   "options": {
     "step": {
       "init": {
-        "title": "Notifications and dashboard",
+        "title": "Code requests and dashboard",
         "data": {
           "notify_code": "Notify when a site asks for a code",
-          "notify_targets": "Send to (phones); empty = Home Assistant notification",
           "dashboard": "Create and maintain the “Invoices” dashboard"
         }
       }
@@ -105,6 +104,11 @@
     "switch": {
       "notify_new": {
         "name": "Notify new invoices"
+      }
+    },
+    "select": {
+      "notify_target": {
+        "name": "Notify on"
       }
     }
   }

@@ -46,6 +46,8 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
         self._prompts: dict[str, str | None] = {}
         # Fournisseurs dont les nouvelles factures se notifient : tenu par leurs interrupteurs.
         self.notify_new: dict[str, bool] = {}
+        # Où partent les notifications : tenu par la liste « Notifier sur » du tableau de bord.
+        self.notify_choice: str | None = None
         self._loaded = False
 
     async def _async_update_data(self) -> Snapshot:
@@ -86,7 +88,7 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
                 },
             )
         if wanted := [d for d in fresh if self.notify_new.get(d.connector)]:
-            await notify(self.hass, options, wanted)
+            await notify(self.hass, self.notify_choice, wanted)
         seen = {d.key for d in snap.documents}
         if seen != self._seen:
             self._seen = seen
@@ -99,5 +101,5 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
                     EVENT_CODE_REQUESTED, {"connector": cid, "provider": c["name"], "prompt": prompt}
                 )
                 if options.get(CONF_NOTIFY_CODE, True):
-                    await notify(self.hass, options, [], code_for=(c["name"], prompt))
+                    await notify(self.hass, self.notify_choice, [], code_for=(c["name"], prompt))
             self._prompts[cid] = prompt

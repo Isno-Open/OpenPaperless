@@ -14,7 +14,6 @@ from .api import AuthError, OpenPaperlessApi, OpenPaperlessError
 from .const import (
     CONF_DASHBOARD,
     CONF_NOTIFY_CODE,
-    CONF_NOTIFY_TARGETS,
     CONF_TOKEN,
     CONF_URL,
     DOMAIN,
@@ -66,19 +65,9 @@ class OpenPaperlessOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         options = self.config_entry.options
-        # Les services de notification existants : un téléphone de l'application mobile est un
-        # « notify.mobile_app_<nom> ».
-        services = sorted(self.hass.services.async_services_for_domain("notify"))
         schema = vol.Schema(
             {
                 vol.Optional(CONF_NOTIFY_CODE, default=options.get(CONF_NOTIFY_CODE, True)): bool,
-                vol.Optional(
-                    CONF_NOTIFY_TARGETS, default=options.get(CONF_NOTIFY_TARGETS, [])
-                ): selector.SelectSelector(
-                    selector.SelectSelectorConfig(
-                        options=services, multiple=True, mode=selector.SelectSelectorMode.DROPDOWN
-                    )
-                ),
                 vol.Optional(CONF_DASHBOARD, default=options.get(CONF_DASHBOARD, True)): bool,
             }
         )

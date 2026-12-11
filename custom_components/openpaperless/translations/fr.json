@@ -21,10 +21,9 @@
   "options": {
     "step": {
       "init": {
-        "title": "Notifications et tableau de bord",
+        "title": "Demandes de code et tableau de bord",
         "data": {
           "notify_code": "Notifier quand un site demande un code",
-          "notify_targets": "Envoyer à (téléphones) ; vide = notification dans Home Assistant",
           "dashboard": "Créer et tenir à jour le tableau de bord « Factures »"
         }
       }
@@ -105,6 +104,11 @@
     "switch": {
       "notify_new": {
         "name": "Notifier les nouvelles factures"
+      }
+    },
+    "select": {
+      "notify_target": {
+        "name": "Notifier sur"
       }
     }
   }
