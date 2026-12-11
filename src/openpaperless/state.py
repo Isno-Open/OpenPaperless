@@ -8,7 +8,8 @@ temps de reconnaissance de texte pour rien.
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -22,6 +23,18 @@ create table if not exists uploaded (
     amount      text,
     document_id integer,
     at          text not null,
+    primary key (connector, number)
+);
+create table if not exists details (
+    connector text not null,
+    number    text not null,
+    issued    text not null,
+    due       text,
+    primary key (connector, number)
+);
+create table if not exists pending_permissions (
+    connector text not null,
+    number    text not null,
     primary key (connector, number)
 );
 create table if not exists runs (
@@ -43,6 +56,17 @@ class State:
         rows = self.db.execute("select number from uploaded where connector = ?", (connector,))
         return {r[0] for r in rows}
 
+    def permissions_pending(self, connector: str, number: str) -> bool:
+        """Document créé par ce service dont les droits n'ont pas pu être posés."""
+        row = self.db.execute(
+            "select 1 from pending_permissions where connector = ? and number = ?", (connector, number)
+        ).fetchone()
+        return row is not None
+
+    def mark_permissions_pending(self, connector: str, number: str) -> None:
+        self.db.execute("insert or ignore into pending_permissions values (?, ?)", (connector, number))
+        self.db.commit()
+
     def remember(self, connector: str, invoice: Invoice, document_id: int | None) -> None:
         self.db.execute(
             "insert or replace into uploaded values (?, ?, ?, ?, ?, ?)",
@@ -55,7 +79,31 @@ class State:
                 datetime.now(UTC).isoformat(),
             ),
         )
+        # Date exacte et échéance lues dans le PDF : sans elles, l'état publié reprendrait la
+        # ligne du site (souvent le 1er du mois, sans échéance) une fois la facture déposée.
+        self.db.execute(
+            "insert or replace into details values (?, ?, ?, ?)",
+            (connector, invoice.number, invoice.issued.isoformat(), invoice.due and invoice.due.isoformat()),
+        )
+        self.db.execute(
+            "delete from pending_permissions where connector = ? and number = ?", (connector, invoice.number)
+        )
         self.db.commit()
+
+    def completed(self, connector: str, invoice):
+        """La facture du site complétée par ce que son dépôt a appris (date exacte, échéance, montant)."""
+        row = self.db.execute(
+            "select issued, due from details where connector = ? and number = ?", (connector, invoice.number)
+        ).fetchone()
+        amount = self.amounts(connector).get(invoice.number)
+        if row is None and amount is None:
+            return invoice
+        return replace(
+            invoice,
+            issued=date.fromisoformat(row[0]) if row else invoice.issued,
+            due=date.fromisoformat(row[1]) if row and row[1] else invoice.due,
+            amount=amount[1] if amount else invoice.amount,
+        )
 
     def record_run(self, connector: str, ok: bool, message: str = "") -> None:
         self.db.execute(
@@ -71,11 +119,26 @@ class State:
         row = self.db.execute("select at, ok, message from runs where connector = ?", (connector,)).fetchone()
         return None if row is None else {"at": row[0], "ok": bool(row[1]), "message": row[2] or ""}
 
-    def last_twelve_months_total(self, connector: str, today: datetime | None = None) -> Decimal:
-        now = today or datetime.now(UTC)
-        since = now.replace(year=now.year - 1).date().isoformat()
+    def amounts(self, connector: str) -> dict[str, tuple[date, Decimal]]:
+        """Numéro → (date, montant) des documents déposés dont le montant est connu."""
         rows = self.db.execute(
-            "select amount from uploaded where connector = ? and issued > ? and amount is not null",
-            (connector, since),
+            "select number, issued, amount from uploaded where connector = ? and amount is not null", (connector,)
         )
-        return sum((Decimal(r[0]) for r in rows), Decimal(0))
+        return {r[0]: (date.fromisoformat(r[1]), Decimal(r[2])) for r in rows}
+
+    def last_twelve_months_total(self, connector: str, today: datetime | None = None) -> Decimal:
+        return twelve_months_total(self.amounts(connector).values(), (today or datetime.now(UTC)).date())
+
+
+def one_year_before(day: date) -> date:
+    """Le même jour un an plus tôt ; le 29 février devient le 28 (l'année d'avant n'en a pas)."""
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:
+        return day.replace(year=day.year - 1, day=day.day - 1)
+
+
+def twelve_months_total(items, today: date) -> Decimal:
+    """Somme des montants datés de moins d'un an. `items` : couples (date, montant)."""
+    since = one_year_before(today)
+    return sum((amount for issued, amount in items if issued > since), Decimal(0))

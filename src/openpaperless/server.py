@@ -123,10 +123,16 @@ class Service:
                     self.state,
                     self.uploader,
                     self.publisher,
-                    session=self.data_dir / "sessions" / f"{connector_id}.json",
+                    session=self.session_path(connector_id),
                 )
             finally:
                 await browser.close()
+
+    def session_path(self, connector_id: str) -> Path:
+        return self.data_dir / "sessions" / f"{connector_id}.json"
+
+    def forget_session(self, connector_id: str) -> None:
+        self.session_path(connector_id).unlink(missing_ok=True)
 
     def enabled_ids(self) -> list[str]:
         return [
@@ -165,10 +171,16 @@ def build_app(service: Service, token: str) -> web.Application:
     async def put_credentials(request: web.Request) -> web.Response:
         cls = connector_or_404(request)
         body = await request.json()
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest(text="un objet JSON est attendu")
         unknown = set(body) - set(cls.credentials)
         if unknown:
             raise web.HTTPBadRequest(text=f"clés inconnues : {sorted(unknown)}")
-        service.vault.set_credentials(cls.id, {k: str(v) for k, v in body.items()})
+        if not all(isinstance(v, str) for v in body.values()):
+            raise web.HTTPBadRequest(text="chaque identifiant doit être une chaîne")
+        service.vault.set_credentials(cls.id, body)
+        if any(body.values()):
+            service.forget_session(cls.id)  # d'autres identifiants : la session de l'ancien compte ne vaut plus
         return web.json_response(service.describe(cls))
 
     async def put_enabled(request: web.Request) -> web.Response:

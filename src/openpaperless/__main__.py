@@ -49,7 +49,9 @@ async def run_once(args: argparse.Namespace) -> int:
     if not enabled or unknown:
         print(f"OPENPAPERLESS_CONNECTORS doit lister des connecteurs parmi {sorted(CONNECTORS)} (inconnus : {unknown})")
         return 2
-    state = State(Path(env("DATA", "/data")) / "state.sqlite")
+    data = Path(env("DATA", "/data"))
+    state = State(data / "state.sqlite")
+    vault = Vault(data / "vault.sqlite", load_key(data))
     paperless = None
     if not args.dry_run:
         url, token = os.environ.get("PAPERLESS_URL"), os.environ.get("PAPERLESS_TOKEN")
@@ -64,6 +66,8 @@ async def run_once(args: argparse.Namespace) -> int:
         for cid in enabled:
             cls = CONNECTORS[cid]
             connector = cls(credentials(cid, cls.credentials + cls.obtained), screenshots_dir(env("SCREENSHOTS"), cid))
+            # Le classement choisi dans la page vaut aussi pour un passage lancé à la main.
+            connector.classification = vault.classification(cid)
             r = await run_connector(browser, connector, state, paperless, ha, args.limit)
             failures += r.error is not None
             print(
@@ -82,14 +86,19 @@ async def run_once(args: argparse.Namespace) -> int:
 
 
 def home_assistant() -> HomeAssistant | None:
+    """Le client MQTT, ou None. Un broker injoignable n'empêche pas la collecte : HA est facultatif."""
     if not os.environ.get("MQTT_HOST"):
         return None
-    return HomeAssistant(
-        os.environ["MQTT_HOST"],
-        int(os.environ.get("MQTT_PORT", DEFAULT_MQTT_PORT)),
-        os.environ.get("MQTT_USER"),
-        os.environ.get("MQTT_PASSWORD"),
-    )
+    try:
+        return HomeAssistant(
+            os.environ["MQTT_HOST"],
+            int(os.environ.get("MQTT_PORT", DEFAULT_MQTT_PORT)),
+            os.environ.get("MQTT_USER"),
+            os.environ.get("MQTT_PASSWORD"),
+        )
+    except OSError as e:
+        logging.getLogger("openpaperless").warning("Home Assistant injoignable (%s) : collecte sans lui", e)
+        return None
 
 
 async def serve() -> int:
@@ -129,6 +138,8 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # une ligne par requête noie le journal
     if args.once or args.dry_run:
         sys.exit(asyncio.run(run_once(args)))
+    if args.limit is not None:
+        parser.error("--limit ne vaut qu'avec --once ou --dry-run ; le service dépose tout")
     sys.exit(asyncio.run(serve()))
 
 
