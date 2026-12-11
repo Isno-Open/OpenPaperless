@@ -50,7 +50,7 @@ GUID_CHARS = 12
 # « régulariser la situation » quand le propriétaire doit (charges plus fortes que les loyers).
 # Relevé le 2026-12-11 sur 23 comptes rendus : 283,19 € versés en novembre 2026, 33,20 € dus
 # chaque mois de janvier à juin 2026, que les soldes cumulés (66,40, 99,60…) ne disent pas.
-_OWNER_ACCOUNT = re.compile(r"COMPTE PROPRIETAIRE(.*?)(?:Nous vous prions|COMPTE MANDAT)", re.S)
+_OWNER_ACCOUNT = re.compile(r"COMPTE PROPRIETAIRE(.*?)(?:Nous vous prions|COMPTE MANDAT)", re.DOTALL)
 _REPORTED = re.compile(r"Montant reporté du mandat vers compte propriétaire de la période\s+([\d\s.]*\d,\d{2})")
 _OWNER_PAYS = "régulariser la situation"
 
