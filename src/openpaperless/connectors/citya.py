@@ -32,6 +32,7 @@ DOCUMENTS_URL = "https://my.citya.com/V5/documents.html"
 GED = "https://my.citya.com/V5/webservice/gedservice/"
 SPACE = re.compile(r"^https://my\.citya\.com/V5/")
 CODE_PAGE = re.compile(r"/2fa")
+CODE_BOXES = "input:not([type=hidden]):not([type=checkbox]):not([type=radio])"
 TIMEOUT_MS = 45_000
 PAGE_SIZE = 100
 PROMPT = "Code de connexion MyCitya reçu par courriel (valable 5 minutes) :"
@@ -91,9 +92,19 @@ class Citya(Connector):
         if CODE_PAGE.search(page.url):
             await self.shot(page, "code")
             code = await self.code(PROMPT)
-            # Six cases d'un chiffre : la saisie au clavier passe de l'une à l'autre.
-            await page.locator("input:not([type=hidden])").first.click()
-            await page.keyboard.type(code, delay=120)
+            # « Faire confiance à cet appareil » (14 jours) : la session gardée dure d'autant.
+            trust = page.locator("input[type=checkbox]")
+            if await trust.count() and not await trust.first.is_checked():
+                await trust.first.check()
+            # Six cases d'un chiffre, une par chiffre. La case à cocher n'en est pas une : depuis
+            # qu'elle existe, cliquer le premier champ venu tapait le code dans le vide (2026-12-11).
+            boxes = page.locator(CODE_BOXES)
+            if await boxes.count() >= len(code):
+                for i, digit in enumerate(code):
+                    await boxes.nth(i).fill(digit)
+            else:
+                await boxes.first.click()
+                await page.keyboard.type(code, delay=120)
             button = page.get_by_role("button", name=re.compile("Valider"))
             if await button.count() and await button.is_enabled():
                 await button.click()
