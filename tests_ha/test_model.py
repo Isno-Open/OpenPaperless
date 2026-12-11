@@ -41,6 +41,16 @@ def test_first_reading_announces_nothing():
     assert [d.number for d in new_documents(docs, {"free:a"})] == ["b"]
 
 
+def test_the_history_of_a_provider_configured_later_is_not_new():
+    """Son premier passage dépose tout son historique : rien à annoncer. Sa facture suivante l'est."""
+    seen = {"free:a"}
+    history = [doc("e1", date(2025, 1, 2), 1.0, connector="engie"), doc("e2", date(2025, 2, 2), 1.0, connector="engie")]
+    assert new_documents([doc("a", date(2026, 12, 2), 1.0), *history], seen) == []
+    seen |= {d.key for d in history}
+    later = doc("e3", date(2026, 12, 2), 1.0, connector="engie")
+    assert new_documents([*history, later], seen) == [later]
+
+
 def test_connector_status_most_urgent_first():
     base = {"configured": True, "enabled": True, "last_run": {"ok": True}}
     assert connector_status(base) == ConnectorStatus.ok

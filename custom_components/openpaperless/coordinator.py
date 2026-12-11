@@ -59,6 +59,8 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
         if not self._loaded:
             stored = await self._store.async_load()
             self._seen = set(stored["seen"]) if stored else None
+            # Codes déjà signalés : un redémarrage ou un rechargement ne les renotifie pas.
+            self._prompts = dict(stored.get("prompts", {})) if stored else {}
             self._loaded = True
         try:
             connectors = await self.api.connectors()
@@ -96,11 +98,7 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
             )
         if wanted := [d for d in fresh if self.notify_new.get(d.connector)]:
             await notify(self.hass, self.notify_choice, wanted)
-        seen = {d.key for d in snap.documents}
-        if seen != self._seen:
-            self._seen = seen
-            await self._store.async_save({"seen": sorted(seen)})
-
+        prompts = dict(self._prompts)
         for cid, c in snap.connectors.items():
             prompt = c.get("code_prompt")
             if prompt and prompt != self._prompts.get(cid):
@@ -109,4 +107,8 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
                 )
                 if options.get(CONF_NOTIFY_CODE, True):
                     await notify(self.hass, self.notify_choice, [], code_for=(c["name"], prompt))
-            self._prompts[cid] = prompt
+            prompts[cid] = prompt
+        seen = {d.key for d in snap.documents}
+        if seen != self._seen or prompts != self._prompts:
+            self._seen, self._prompts = seen, prompts
+            await self._store.async_save({"seen": sorted(seen), "prompts": prompts})
