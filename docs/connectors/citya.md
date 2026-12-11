@@ -38,7 +38,7 @@ l'arborescence : il lit la même API que le site (`webservice/gedservice/`) :
 ### 3. Dates et montant
 
 - échéance : le nom du document commence par sa date (`20270101 - Appels de Fonds ...`) ;
-- date d'émission : « CHESSY le 08/12/2026 » dans le PDF ;
+- date d'émission : « VILLENEUVE le 08/12/2026 » dans le PDF ;
 - montant : « TOTAL A PAYER » (ou « Montant de l'appel de fonds »).
 
 ## Ce qui arrive dans Paperless
