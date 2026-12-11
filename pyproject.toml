@@ -32,6 +32,9 @@ line-length = 120
 target-version = "py312"
 
 [tool.pytest.ini_options]
+# Les essais de l'intégration Home Assistant (tests_ha) ont leur propre environnement :
+# pytest -c tests_ha/pytest.ini, avec pytest-homeassistant-custom-component.
+testpaths = ["tests"]
 pythonpath = ["src"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

@@ -19,6 +19,39 @@ jobs:
       - name: Essais
         run: pytest -q
 
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      # La carte se sert par le composant frontend de HA, qui exige ce paquet (absent des
+      # dépendances de pytest-homeassistant-custom-component). Version des contraintes de HA.
+      - run: pip install pytest-homeassistant-custom-component==0.13.316 home-assistant-frontend==20260128.6 jsonschema ruff
+      - name: Style (ruff)
+        run: ruff check custom_components tests_ha && ruff format --check custom_components tests_ha
+      - name: Essais dans un Home Assistant de test
+        run: pytest -q -c tests_ha/pytest.ini tests_ha
+
+  # La carte est livrée construite (HACS distribue le dépôt tel quel) : elle doit être
+  # exactement ce que donnent ses sources, et ses types ce que donne le schéma.
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - run: npm ci
+      - name: Types, vérification et construction
+        run: npm run build
+      - name: Fichiers livrés à jour
+        run: git diff --exit-code -- src/types.generated.ts ../custom_components/openpaperless/www/openpaperless-card.js
+
   image:
     runs-on: ubuntu-latest
     steps:

@@ -44,6 +44,56 @@ SENSORS = (
 )
 
 
+SUMMARY_ID = "factures"
+"""Appareil qui regroupe tous les fournisseurs : le tableau de bord part de lui."""
+
+SUMMARY_SENSORS = (
+    Sensor("month_total", "Dépenses du mois", {"device_class": "monetary", "unit_of_measurement": "EUR"}),
+    Sensor("due_30d", "À payer sous 30 jours", {"device_class": "monetary", "unit_of_measurement": "EUR"}),
+    Sensor("next_amount", "Prochain prélèvement", {"device_class": "monetary", "unit_of_measurement": "EUR"}),
+    Sensor("next_date", "Date du prochain prélèvement", {"device_class": "date"}),
+    Sensor("next_provider", "Fournisseur du prochain prélèvement", {}),
+    Sensor("total_12m", "Dépenses sur 12 mois", {"device_class": "monetary", "unit_of_measurement": "EUR"}),
+    Sensor("income_month", "Revenus du mois", {"device_class": "monetary", "unit_of_measurement": "EUR"}),
+)
+ATTRIBUTES_SENSOR = "month_total"
+"""Le capteur qui porte les listes (à venir, mois, dernières factures) en attributs."""
+
+
+def summary_topic() -> str:
+    return f"{TOPIC_ROOT}/{SUMMARY_ID}/state"
+
+
+def summary_attributes_topic() -> str:
+    return f"{TOPIC_ROOT}/{SUMMARY_ID}/attributes"
+
+
+def summary_discovery_messages() -> list[tuple[str, str]]:
+    """Découverte de l'appareil « Factures » : chiffres du jour, listes en attributs."""
+    device = {
+        "identifiers": [f"openpaperless_{SUMMARY_ID}"],
+        "name": "Factures",
+        "manufacturer": "OpenPaperless",
+        "model": "Tous les fournisseurs",
+    }
+    out = []
+    for s in SUMMARY_SENSORS:
+        uid = f"openpaperless_{SUMMARY_ID}_{s.key}"
+        payload = {
+            "name": s.name,
+            "unique_id": uid,
+            "default_entity_id": f"sensor.{uid}",
+            "state_topic": summary_topic(),
+            "value_template": f"{{{{ value_json.{s.key} }}}}",
+            "device": device,
+            **s.extra,
+        }
+        if s.key == ATTRIBUTES_SENSOR:
+            payload["json_attributes_topic"] = summary_attributes_topic()
+        out.append((f"{DISCOVERY_PREFIX}/sensor/{uid}/config", json.dumps(payload, ensure_ascii=False)))
+    return out
+
+
 def discovery_messages(connector: type[Connector]) -> list[tuple[str, str]]:
     """Messages de découverte (sujet, contenu) d'un connecteur. Séparé du client pour être testé."""
     state_topic = f"{TOPIC_ROOT}/{connector.id}/state"
@@ -96,6 +146,15 @@ class HomeAssistant:
 
     def publish(self, connector: type[Connector], payload: str) -> None:
         self.client.publish(f"{TOPIC_ROOT}/{connector.id}/state", payload, retain=True).wait_for_publish()
+
+    def publish_summary(self, summary: dict) -> None:
+        """L'appareil « Factures » : annoncé à chaque fois (messages retenus, idempotents)."""
+        for topic, payload in summary_discovery_messages():
+            self.client.publish(topic, payload, retain=True).wait_for_publish()
+        figures = {k: v for k, v in summary.items() if k != "attributes"}
+        self.client.publish(summary_topic(), json.dumps(figures, ensure_ascii=False), retain=True).wait_for_publish()
+        attributes = json.dumps(summary["attributes"], ensure_ascii=False)
+        self.client.publish(summary_attributes_topic(), attributes, retain=True).wait_for_publish()
 
     def close(self) -> None:
         self.client.loop_stop()

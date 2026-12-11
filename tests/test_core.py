@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlparse
@@ -87,13 +88,17 @@ def test_state_payload():
     assert p == {"status": "ok", "last_amount": 49.99, "last_date": "2026-12-01", "last_due": None, "total_12m": 599.88}
 
 
-def paperless_mock(seen: list, task_result: dict):
-    """Faux Paperless : rien n'existe au départ, tout se crée, la tâche rend `task_result`."""
+def paperless_mock(seen: list, task_result: dict, documents: dict | None = None):
+    """Faux Paperless : rien n'existe au départ, tout se crée, la tâche rend `task_result`.
+    `documents` : id → champs personnalisés déjà posés sur ce document."""
     next_id = iter(range(10, 1000))
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         path = request.url.path
+        for doc, fields in (documents or {}).items():
+            if request.method == "GET" and path == f"/api/documents/{doc}/":
+                return httpx.Response(200, json={"id": doc, "custom_fields": fields})
         if path == "/api/documents/post_document/":
             return httpx.Response(200, json="task-1")
         if path == "/api/tasks/":
@@ -172,12 +177,18 @@ class FakeConnector(Connector):
 
 class FakeUploader:
     def __init__(self, duplicate=False, permissions_fail=False):
-        self.got, self.patched = [], []
+        self.got, self.patched, self.corrected = [], [], []
         self.duplicate, self.permissions_fail = duplicate, permissions_fail
 
     async def upload(self, connector, invoice, pdf):
         self.got.append(invoice.number)
         return Uploaded(document_id=len(self.got), duplicate=self.duplicate)
+
+    async def download(self, document_id):
+        return self.stored[document_id]
+
+    async def correct(self, document_id, connector, invoice):
+        self.corrected.append((document_id, invoice.amount, invoice.document_type, invoice.due))
 
     async def set_permissions(self, document_id, connector):
         self.patched.append(document_id)
@@ -209,6 +220,59 @@ def test_run_uploads_only_new_invoices_oldest_first(tmp_path):
     assert (
         pub.announced == ["fake"] and pub.states[-1]["status"] == "ok" and pub.states[-1]["last_date"] == "2026-03-01"
     )
+
+
+def test_run_corrects_a_deposited_invoice_that_became_a_credit(tmp_path):
+    state, up = State(tmp_path / "s.sqlite"), FakeUploader()
+    state.remember("fake", Invoice("A", date(2026, 12, 1), "u", Decimal("10.33"), due=date(2026, 12, 15)), 7)
+    state.remember("fake", Invoice("B", date(2026, 11, 1), "u", Decimal("-4.66")), 8)  # déjà un avoir
+    state.remember("fake", Invoice("C", date(2026, 10, 1), "u", Decimal("20.00")), 9)  # montant du PDF
+    site = [
+        Invoice("A", date(2026, 12, 1), "u", Decimal("-10.33"), document_type="Avoir"),
+        Invoice("B", date(2026, 11, 1), "u", Decimal("-4.66"), document_type="Avoir"),
+        Invoice("C", date(2026, 10, 1), "u", Decimal("19.99")),  # écart sans changement de sens : ignoré
+    ]
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(site), state, up, None))
+    assert up.got == [] and up.corrected == [(7, Decimal("-10.33"), "Avoir", date(2026, 12, 15))]
+    assert state.amounts("fake")["A"][1] == Decimal("-10.33") and state.amounts("fake")["C"][1] == Decimal("20.00")
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(site), state, up, None))
+    assert len(up.corrected) == 1  # corrigé une fois
+
+
+class ReadConnector(FakeConnector):
+    reading = 2
+
+    def enrich(self, invoice, pdf):
+        return invoice if pdf.startswith(b"%PDF") else replace(invoice, amount=Decimal(pdf.decode()))
+
+
+def test_run_rereads_deposited_documents_once_when_the_reading_changes(tmp_path):
+    state, up = State(tmp_path / "s.sqlite"), FakeUploader()
+    state.remember("fake", Invoice("A", date(2026, 11, 19), "u", Decimal(0)), 7)
+    state.remember("fake", Invoice("B", date(2026, 10, 21), "u", Decimal("5.00")), 8)
+    up.stored = {7: b"283.19", 8: b"5.00"}
+    asyncio.run(run_connector(FakeBrowser(), ReadConnector([]), state, up, None))
+    assert [(d, a) for d, a, _, _ in up.corrected] == [(7, Decimal("283.19"))]  # B n'a pas changé
+    assert state.amounts("fake")["A"][1] == Decimal("283.19") and state.reading("fake") == 2
+    asyncio.run(run_connector(FakeBrowser(), ReadConnector([]), state, up, None))
+    assert len(up.corrected) == 1  # relu une seule fois
+    fresh = State(tmp_path / "neuf.sqlite")
+    up.stored[1] = b"9.99"  # si le dépôt neuf était relu, son montant changerait
+    asyncio.run(run_connector(FakeBrowser(), ReadConnector([Invoice("C", date(2026, 12, 1), "u")]), fresh, up, None))
+    assert fresh.reading("fake") == 2 and len(up.corrected) == 1  # une installation neuve ne relit pas ses dépôts
+
+
+def test_paperless_correct_sends_all_fields_and_type():
+    seen: list[httpx.Request] = []
+    p = Paperless("http://p", "t", transport=paperless_mock(seen, {}, {254: [{"field": 99, "value": "à garder"}]}))
+    inv = Invoice("N1", date(2026, 12, 1), "u", Decimal("-10.33"), due=date(2026, 12, 15), document_type="Avoir")
+    asyncio.run(p.correct(254, Free({"login": "a", "password": "b"}), inv))
+    patch = next(r for r in seen if r.method == "PATCH")
+    body = json.loads(patch.content)
+    assert patch.url.path == "/api/documents/254/"
+    # Le champ posé par l'utilisateur reste ; les nôtres sont corrigés.
+    assert sorted(f["value"] for f in body["custom_fields"]) == ["2026-12-15", "EUR-10.33", "N1", "à garder"]
+    assert isinstance(body["document_type"], int)
 
 
 def test_run_respects_limit_and_dry_run(tmp_path):
@@ -341,10 +405,23 @@ def test_afedim_rows_and_pdf():
         ]
     )
     assert len(same_day) == 2  # deux comptes rendus du même jour ne s'écrasent pas
-    text = "Solde au 18/10/2026 0,00\nMontant reporté vers compte propriétaire 283,19\nSolde au 17/11/2026 1 283,19\n"
-    assert parse_pdf(text) == "1 283,19"
-    assert parse_pdf("rien") is None
+    # Textes réels : le compte propriétaire, la phrase qui dit le sens, puis le mandat soldé.
+    paid = (
+        "COMPTE PROPRIETAIRE - P0029628\nSolde au 18/10/2026 0,00\n039218 Montant reporté du mandat vers"
+        " compte propriétaire de la période 1 283,19\nSolde au 17/11/2026 1 283,19\nNous vous prions de trouver"
+        " la situation.\nA ce titre, nous avons le plaisir de procéder au virement du solde\n"
+        "COMPTE MANDAT N° 039218\nSolde au 17/11/2026 0,00\n"
+    )
+    assert parse_pdf(paid) == Decimal("1283.19")
+    owed = (
+        "COMPTE PROPRIETAIRE - P0029628\nSolde au 18/05/2026 99,60\n039218 Montant reporté du mandat vers"
+        " compte propriétaire de la période 33,20\nSolde au 17/06/2026 132,80\nNous vous prions de trouver"
+        " la situation.\nA ce titre, nous vous remercions de bien vouloir régulariser la situation\n"
+    )
+    assert parse_pdf(owed) == Decimal("-33.20")  # le mois coûte 33,20 ; 132,80 est la dette cumulée
+    assert parse_pdf("Solde au 17/11/2026 0,00") is None  # hors compte propriétaire : on ne devine pas
     assert Afedim.document_type == "Compte-rendu de gérance"
+    assert Afedim.reading > Connector.reading  # sa lecture a changé : les dépôts d'avant sont relus
 
 
 def test_document_type_is_the_connectors():
@@ -468,6 +545,18 @@ def test_run_leaves_a_foreign_duplicate_untouched(tmp_path):
     assert up.got == ["A", "B", "C"] and up.patched == []
 
 
+def test_a_foreign_duplicate_is_never_corrected(tmp_path):
+    """Un document que Paperless avait déjà (import à la main) : ni avoir, ni relecture ne le touchent."""
+    state = State(tmp_path / "s.sqlite")
+    deposited = [Invoice("A", date(2026, 12, 1), "u", Decimal("10.33"))]
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(deposited), state, FakeUploader(duplicate=True), None))
+    up = FakeUploader()
+    up.stored = {1: b"99.99"}
+    credit = [Invoice("A", date(2026, 12, 1), "u", Decimal("-10.33"), document_type="Avoir")]
+    asyncio.run(run_connector(FakeBrowser(), ReadConnector(credit), state, up, None))
+    assert up.corrected == [] and "A" in state.known("fake")
+
+
 def test_run_retries_permissions_that_failed(tmp_path):
     state = State(tmp_path / "s.sqlite")
     connector = with_permissions(FakeConnector(INVOICES[2:]))
@@ -477,6 +566,7 @@ def test_run_retries_permissions_that_failed(tmp_path):
     up = FakeUploader(duplicate=True)  # au passage suivant, Paperless le connaît déjà
     asyncio.run(run_connector(FakeBrowser(), connector, state, up, None))
     assert up.patched == [1] and not state.permissions_pending("fake", "A")
+    assert not state.foreign("fake", "A")  # créé par ce service : il reste corrigeable
 
 
 def test_total_keeps_the_stored_date(tmp_path):
@@ -785,6 +875,7 @@ def engie_url(doc: str) -> str:
 
 ENGIE_RESPONSE = {
     "factureAnnuelle": {
+        "statut": "FACTURE_REGUL_NEGATIF_REMBOURSEMENT_OK",
         "dateEmission": "1 Décembre 2026",
         "dateEcheance": "15 Décembre 2026",
         "montant": "10.33",
@@ -847,6 +938,106 @@ def test_engie_parse_situation():
     # un docId une fois, date lisible
     assert [i.number for i in got] == ["annuelle-2026", "avoir-1", "souscr", "annuelle-2022"]
     annual, credit, subscription, _ = got
-    assert (annual.issued, annual.due, annual.amount) == (date(2026, 12, 1), date(2026, 12, 15), Decimal("10.33"))
-    assert annual.document_type is None and subscription.document_type is None
+    assert (annual.issued, annual.due, annual.amount) == (date(2026, 12, 1), date(2026, 12, 15), Decimal("-10.33"))
+    assert annual.document_type == "Avoir"  # remboursement : le sens est dans `statut`
+    assert subscription.document_type is None
     assert (credit.amount, credit.document_type) == (Decimal("-50.00"), "Avoir")  # en faveur du client
+
+
+# --- Tableau de bord : registre des documents déposés ---
+
+
+def ledger_fixture():
+    from openpaperless.connector import Flow
+    from openpaperless.ledger import Record
+
+    return [
+        Record("free", "Free", Flow.expense, "F12", date(2026, 12, 2), date(2026, 12, 15), Decimal("49.99"), 7),
+        Record("free", "Free", Flow.expense, "F11", date(2026, 11, 2), date(2026, 11, 4), Decimal("49.99"), 6),
+        Record("engie", "Engie", Flow.expense, "E1", date(2026, 12, 1), date(2027, 1, 20), Decimal("10.33"), None),
+        Record(
+            "engie", "Engie", Flow.expense, "AV", date(2026, 12, 5), date(2026, 12, 14), Decimal("-4.66"), None
+        ),  # avoir remboursé le 14
+        Record("afedim", "Afedim", Flow.income, "C1", date(2026, 12, 3), None, Decimal(800), None),  # revenu
+        Record("citya", "Citya", Flow.expense, "C0", date(2025, 11, 1), None, Decimal(400), None),  # plus d'un an
+    ]
+
+
+def test_ledger_summary():
+    from openpaperless.ledger import HISTORY_MONTHS, summary
+
+    s = summary(ledger_fixture(), date(2026, 12, 11), "http://paperless:8000/")
+    # Mois en cours : Free + Engie - avoir ; le compte rendu de gérance est un revenu, compté à part.
+    assert s["month_total"] == 55.66 and s["income_month"] == 800.0
+    # L'avoir remboursé le 14 n'est ni « à payer » ni le prochain prélèvement.
+    assert (s["next_amount"], s["next_date"], s["next_provider"]) == (49.99, "2026-12-15", "Free")
+    assert s["due_30d"] == 49.99  # l'échéance Engie du 20 janvier est au-delà de 30 jours
+    assert s["total_12m"] == 105.65  # Citya, vieille de plus d'un an, n'y est plus
+    a = s["attributes"]
+    assert [x["fournisseur"] for x in a["a_venir"]] == ["Free", "Engie"]
+    assert a["a_venir"][0]["lien"] == "http://paperless:8000/documents/7/details"
+    assert len(a["mois"]) == HISTORY_MONTHS and a["mois"][0]["mois"] == "2026-12"
+    assert a["mois"][1] == {"mois": "2026-11", "depenses": 49.99, "revenus": 0.0, "par_fournisseur": {"Free": 49.99}}
+    assert a["mois"][-1]["mois"] == "2025-12"
+
+
+def test_previous_months_cross_the_year():
+    from openpaperless.ledger import previous_months
+
+    assert previous_months(date(2026, 2, 28), 3) == ["2026-02", "2026-01", "2025-12"]
+
+
+def test_state_documents_prefer_the_pdf_date(tmp_path):
+    s = State(tmp_path / "s.sqlite")
+    s.remember("free", Invoice("A", date(2026, 12, 2), "u", Decimal("49.99"), due=date(2026, 12, 4)), 5)
+    assert s.documents("free") == [("A", date(2026, 12, 2), date(2026, 12, 4), Decimal("49.99"), 5)]
+
+
+def test_summary_device_discovery():
+    from openpaperless.homeassistant import ATTRIBUTES_SENSOR, SUMMARY_SENSORS, summary_discovery_messages
+
+    payloads = [json.loads(p) for _, p in summary_discovery_messages()]
+    assert len(payloads) == len(SUMMARY_SENSORS)
+    assert {p["device"]["identifiers"][0] for p in payloads} == {"openpaperless_factures"}
+    with_attributes = [p for p in payloads if "json_attributes_topic" in p]
+    assert [p["unique_id"] for p in with_attributes] == [f"openpaperless_factures_{ATTRIBUTES_SENSOR}"]
+
+
+def test_runner_publishes_the_summary_of_every_connector(tmp_path):
+    from openpaperless.runner import safe_publish_summary
+
+    state = State(tmp_path / "s.sqlite")
+    state.remember("fake", INVOICES[0], 1)
+    got = []
+
+    class Pub(FakePublisher):
+        def publish_summary(self, summary):
+            got.append(summary)
+
+    safe_publish_summary(Pub(), state, [FakeConnector], None)
+    assert [d["numero"] for d in got[0]["attributes"]["dernieres"]] == [INVOICES[0].number]
+    assert got[0]["attributes"]["dernieres"][0]["fournisseur"] == FakeConnector.name
+
+
+def test_afedim_is_income():
+    from openpaperless.connector import Flow
+    from openpaperless.connectors.afedim import Afedim
+
+    assert Afedim.flow == Flow.income and Free.flow == Flow.expense
+
+
+def test_connector_ids_have_no_underscore():
+    """L'intégration Home Assistant retrouve l'appareil d'une entité en coupant son identifiant
+    unique au premier « _ » : un identifiant de connecteur n'en contient donc jamais."""
+    import re
+
+    for cid in CONNECTORS:
+        assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", cid), cid
+
+
+def test_every_connector_declares_its_customer_portal():
+    from openpaperless.connectors import CONNECTORS
+
+    assert all(c.portal.startswith("https://") for c in CONNECTORS.values()), [
+        c.id for c in CONNECTORS.values() if not c.portal.startswith("https://")
+    ]

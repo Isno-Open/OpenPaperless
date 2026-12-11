@@ -8,6 +8,7 @@ from cryptography.fernet import Fernet
 
 from openpaperless.codes import CodeBroker, CodeTimeout
 from openpaperless.connector import CodeRequired
+from openpaperless.connectors import CONNECTORS
 from openpaperless.connectors.free import Free
 from openpaperless.server import Service, build_app
 from openpaperless.state import State
@@ -203,3 +204,112 @@ def test_service_gives_connectors_their_screenshot_folder(tmp_path):
     bare = make_service(tmp_path / "sans", None)
     bare.vault.set_credentials("free", {"login": "a", "password": "b"})
     assert bare.build("free").shots is None
+
+
+async def test_api_summary_lists_every_document(aiohttp_client, tmp_path):
+    from datetime import date
+    from decimal import Decimal
+
+    from openpaperless.connector import Invoice
+
+    service = make_service(tmp_path, None)
+    service.paperless_public_url = "http://p:8000"
+    service.state.remember("free", Invoice("F1", date(2020, 7, 2), "u", Decimal("19.99")), 3)
+    client = await aiohttp_client(build_app(service, TOKEN))
+    assert (await client.get("/api/summary")).status == 401
+    body = await (await client.get("/api/summary", headers={"Authorization": f"Bearer {TOKEN}"})).json()
+    assert body["documents"] == [
+        {
+            "connector": "free",
+            "provider": "Free",
+            "flow": "expense",
+            "number": "F1",
+            "issued": "2020-07-02",
+            "due": None,
+            "amount": 19.99,
+            "document_id": 3,
+            "link": "http://p:8000/documents/3/details",
+        }
+    ]
+    assert {"month_total", "due_30d", "next_amount", "attributes"} <= body.keys()
+
+
+async def test_api_summary_uses_the_date_of_the_caller(aiohttp_client, tmp_path):
+    """Home Assistant a son fuseau : son mois peut ne pas être encore celui du service, en UTC."""
+    from datetime import date
+    from decimal import Decimal
+
+    from openpaperless.connector import Invoice
+
+    service = make_service(tmp_path, None)
+    service.state.remember("free", Invoice("F1", date(2026, 12, 2), "u", Decimal("19.99")), 3)
+    client = await aiohttp_client(build_app(service, TOKEN))
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+
+    async def month_total(today: str) -> float:
+        return (await (await client.get("/api/summary", params={"today": today}, headers=auth)).json())["month_total"]
+
+    assert await month_total("2026-12-31") == 19.99
+    assert await month_total("2027-01-01") == 0
+    assert (await client.get("/api/summary", params={"today": "demain"}, headers=auth)).status == 400
+
+
+async def test_api_pdf_only_for_documents_this_service_deposited(aiohttp_client, tmp_path):
+    from datetime import date
+
+    from openpaperless.connector import Invoice
+
+    class Library:
+        async def download(self, document_id):
+            return b"%PDF-" + str(document_id).encode()
+
+    service = make_service(tmp_path, None)
+    service.uploader = Library()
+    service.state.remember("free", Invoice("F1", date(2026, 12, 2), "u"), 42)
+    client = await aiohttp_client(build_app(service, TOKEN))
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    assert (await client.get("/api/documents/42/pdf")).status == 401
+    r = await client.get("/api/documents/42/pdf", headers=auth)
+    assert r.status == 200 and r.content_type == "application/pdf" and await r.read() == b"%PDF-42"
+    assert (await client.get("/api/documents/43/pdf", headers=auth)).status == 404  # pas déposé ici
+    assert (await client.get("/api/documents/abc/pdf", headers=auth)).status == 404
+
+
+def test_only_connectors_due_are_run(tmp_path):
+    from datetime import UTC, date, datetime, timedelta
+    from decimal import Decimal
+
+    from openpaperless.connector import Invoice
+
+    ran = []
+
+    async def runner(cid):
+        ran.append(cid)
+
+    service = make_service(tmp_path, runner)
+    for cid in ("free", "ovh"):
+        service.vault.set_credentials(cid, {k: "x" for k in CONNECTORS[cid].credentials})
+        service.vault.set_enabled(cid, True)
+    for m in range(1, 13):  # Free : une facture le 2 de chaque mois, la dernière vue hier
+        service.state.remember("free", Invoice(f"F{m}", date(2026, m, 2), "u", Decimal(1)), m)
+    service.state.record_run("free", ok=True)
+    now = datetime.now(UTC)
+    assert service.due_ids(now) == ["ovh"]  # jamais passé chez OVH ; Free vient de passer
+    assert "free" in service.due_ids(now + timedelta(days=32))  # un mois de silence au plus
+    published = []
+
+    class Publisher:
+        def publish_summary(self, summary):
+            published.append(summary["month_total"])
+
+    service.publisher = Publisher()
+    asyncio.run(service.tick(now))
+    assert ran == ["ovh"]
+    service.vault.set_enabled("ovh", False)
+    before = len(published)
+    asyncio.run(service.tick(now))
+    assert ran == ["ovh"] and len(published) == before + 1  # aucun passage dû : republié quand même
+    described = service.describe(CONNECTORS["free"])
+    assert described["expected"] == {"date": "2027-01-02", "amount": 1.0}
+    assert described["portal"] == CONNECTORS["free"].portal
+    assert service.expected("ovh") is None

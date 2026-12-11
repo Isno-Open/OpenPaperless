@@ -53,6 +53,7 @@ def to_invoice(bill: dict) -> Invoice:
 class Ovh(Connector):
     id = "ovh"
     name = "OVHcloud"
+    portal = "https://www.ovh.com/manager/#/dedicated/billing/history"
     category = Category.subscriptions
     credentials = ("application_key", "application_secret")
     obtained = ("consumer_key",)

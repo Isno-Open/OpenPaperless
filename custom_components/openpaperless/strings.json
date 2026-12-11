@@ -1,0 +1,115 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "OpenPaperless",
+        "description": "Address of the OpenPaperless service and its token (OPENPAPERLESS_API_TOKEN), the same as for the Paperless Connectors page.",
+        "data": {
+          "url": "Address",
+          "token": "Token"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach the service.",
+      "invalid_auth": "Token refused."
+    },
+    "abort": {
+      "already_configured": "This service is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Code requests and dashboard",
+        "data": {
+          "notify_code": "Notify when a site asks for a code",
+          "dashboard": "Create and maintain the “Invoices” dashboard"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "ok": "Up to date",
+          "error": "Error",
+          "code_needed": "Code needed",
+          "running": "Running",
+          "never": "Never run",
+          "disabled": "Disabled",
+          "unconfigured": "Not configured"
+        }
+      },
+      "last_amount": {
+        "name": "Last invoice"
+      },
+      "last_date": {
+        "name": "Last invoice date"
+      },
+      "last_due": {
+        "name": "Due date"
+      },
+      "total_12m": {
+        "name": "12-month total"
+      },
+      "documents": {
+        "name": "Documents"
+      },
+      "last_run": {
+        "name": "Last fetch"
+      },
+      "month_total": {
+        "name": "Spending this month"
+      },
+      "due_30d": {
+        "name": "Due within 30 days"
+      },
+      "next_amount": {
+        "name": "Next payment"
+      },
+      "next_date": {
+        "name": "Next payment date"
+      },
+      "next_provider": {
+        "name": "Next payment provider"
+      },
+      "income_month": {
+        "name": "Rental this month"
+      },
+      "next_check": {
+        "name": "Next check"
+      },
+      "forecast_month": {
+        "name": "Forecast this month"
+      }
+    },
+    "button": {
+      "fetch": {
+        "name": "Fetch"
+      }
+    },
+    "text": {
+      "code": {
+        "name": "Security code"
+      }
+    },
+    "calendar": {
+      "calendar": {
+        "name": "Due dates"
+      }
+    },
+    "switch": {
+      "notify_new": {
+        "name": "Notify new invoices"
+      }
+    },
+    "select": {
+      "notify_target": {
+        "name": "Notify on"
+      }
+    }
+  }
+}

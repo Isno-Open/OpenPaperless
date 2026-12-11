@@ -83,6 +83,7 @@ def number_of(href: str) -> str:
 class Free(Connector):
     id = "free"
     name = "Free"
+    portal = LOGIN_URL
     category = Category.subscriptions
 
     def enrich(self, invoice: Invoice, pdf: bytes) -> Invoice:
