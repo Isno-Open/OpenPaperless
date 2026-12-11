@@ -18,7 +18,7 @@ import asyncio
 import hmac
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from aiohttp import web
@@ -108,9 +108,10 @@ class Service:
             self.running.discard(connector_id)
             self.publish_summary()
 
-    def summary(self) -> dict:
+    def summary(self, today: date | None = None) -> dict:
+        """`today` : la date de celui qui demande (Home Assistant a son fuseau), sinon celle en UTC."""
         records = ledger_records(self.state, CONNECTORS.values())
-        out = summary(records, datetime.now(UTC).date(), self.paperless_public_url)
+        out = summary(records, today or datetime.now(UTC).date(), self.paperless_public_url)
         out["documents"] = [document_json(r, self.paperless_public_url) for r in records]
         return out
 
@@ -224,8 +225,15 @@ def build_app(service: Service, token: str) -> web.Application:
 
     async def get_summary(request: web.Request) -> web.Response:
         """Le registre pour l'intégration Home Assistant : chiffres du jour, et TOUS les documents
-        (l'intégration en tire l'historique mensuel, le calendrier et les nouvelles factures)."""
-        return web.json_response(service.summary())
+        (l'intégration en tire l'historique mensuel, le calendrier et les nouvelles factures).
+        `?today=AAAA-MM-JJ` : la date locale de Home Assistant, pour que le mois et les échéances
+        soient ceux de son tableau de bord."""
+        raw = request.query.get("today")
+        try:
+            today = date.fromisoformat(raw) if raw else None
+        except ValueError:
+            raise web.HTTPBadRequest(text="today : date AAAA-MM-JJ attendue") from None
+        return web.json_response(service.summary(today))
 
     async def get_pdf(request: web.Request) -> web.Response:
         """Le PDF d'un document DÉPOSÉ PAR CE SERVICE, pour l'ouvrir depuis Home Assistant.

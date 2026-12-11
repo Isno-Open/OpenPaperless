@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import AuthError, OpenPaperlessApi, OpenPaperlessError
 from .const import (
@@ -61,7 +62,7 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
             self._loaded = True
         try:
             connectors = await self.api.connectors()
-            summary = await self.api.summary()
+            summary = await self.api.summary(dt_util.now().date())
         except AuthError as e:
             raise ConfigEntryAuthFailed(str(e)) from e
         except OpenPaperlessError as e:

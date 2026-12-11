@@ -234,6 +234,26 @@ async def test_api_summary_lists_every_document(aiohttp_client, tmp_path):
     assert {"month_total", "due_30d", "next_amount", "attributes"} <= body.keys()
 
 
+async def test_api_summary_uses_the_date_of_the_caller(aiohttp_client, tmp_path):
+    """Home Assistant a son fuseau : son mois peut ne pas être encore celui du service, en UTC."""
+    from datetime import date
+    from decimal import Decimal
+
+    from openpaperless.connector import Invoice
+
+    service = make_service(tmp_path, None)
+    service.state.remember("free", Invoice("F1", date(2026, 12, 2), "u", Decimal("19.99")), 3)
+    client = await aiohttp_client(build_app(service, TOKEN))
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+
+    async def month_total(today: str) -> float:
+        return (await (await client.get("/api/summary", params={"today": today}, headers=auth)).json())["month_total"]
+
+    assert await month_total("2026-12-31") == 19.99
+    assert await month_total("2027-01-01") == 0
+    assert (await client.get("/api/summary", params={"today": "demain"}, headers=auth)).status == 400
+
+
 async def test_api_pdf_only_for_documents_this_service_deposited(aiohttp_client, tmp_path):
     from datetime import date
 

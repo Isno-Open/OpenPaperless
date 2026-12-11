@@ -545,6 +545,18 @@ def test_run_leaves_a_foreign_duplicate_untouched(tmp_path):
     assert up.got == ["A", "B", "C"] and up.patched == []
 
 
+def test_a_foreign_duplicate_is_never_corrected(tmp_path):
+    """Un document que Paperless avait déjà (import à la main) : ni avoir, ni relecture ne le touchent."""
+    state = State(tmp_path / "s.sqlite")
+    deposited = [Invoice("A", date(2026, 12, 1), "u", Decimal("10.33"))]
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(deposited), state, FakeUploader(duplicate=True), None))
+    up = FakeUploader()
+    up.stored = {1: b"99.99"}
+    credit = [Invoice("A", date(2026, 12, 1), "u", Decimal("-10.33"), document_type="Avoir")]
+    asyncio.run(run_connector(FakeBrowser(), ReadConnector(credit), state, up, None))
+    assert up.corrected == [] and "A" in state.known("fake")
+
+
 def test_run_retries_permissions_that_failed(tmp_path):
     state = State(tmp_path / "s.sqlite")
     connector = with_permissions(FakeConnector(INVOICES[2:]))

@@ -8,6 +8,7 @@ import pytest
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.openpaperless.const import (
@@ -252,3 +253,17 @@ async def test_nothing_is_announced_or_marked_seen_before_preferences_are_restor
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     assert [e.data["number"] for e in events] == ["F2"]  # pas perdue : annoncée une fois prêt
+
+
+async def test_the_summary_is_asked_for_home_assistant_local_date(hass, aioclient_mock):
+    """Le mois et les échéances du service sont ceux du jour de Home Assistant, pas de l'UTC."""
+    await setup(hass, aioclient_mock, [])
+    asked = [str(url) for method, url, *_ in aioclient_mock.mock_calls if url.path == "/api/summary"]
+    assert asked and all(f"today={dt_util.now().date().isoformat()}" in u for u in asked)
+
+
+async def test_only_one_openpaperless_per_home_assistant(hass, aioclient_mock):
+    """Un tableau de bord, des statistiques et des notifications : une seule entrée les possède."""
+    await setup(hass, aioclient_mock, [])
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert result["type"] == "abort" and result["reason"] == "single_instance_allowed"

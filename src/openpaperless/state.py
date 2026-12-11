@@ -37,6 +37,11 @@ create table if not exists pending_permissions (
     number    text not null,
     primary key (connector, number)
 );
+create table if not exists foreign_documents (
+    connector text not null,
+    number    text not null,
+    primary key (connector, number)
+);
 create table if not exists readings (
     connector text primary key,
     version   integer not null
@@ -71,7 +76,11 @@ class State:
         self.db.execute("insert or ignore into pending_permissions values (?, ?)", (connector, number))
         self.db.commit()
 
-    def remember(self, connector: str, invoice: Invoice, document_id: int | None) -> None:
+    def remember(self, connector: str, invoice: Invoice, document_id: int | None, foreign: bool = False) -> None:
+        """`foreign` : Paperless avait déjà ce document, venu d'ailleurs (import à la main, autre
+        collecteur). Il compte dans les chiffres, mais le service ne le corrige jamais."""
+        if foreign:
+            self.db.execute("insert or ignore into foreign_documents values (?, ?)", (connector, invoice.number))
         self.db.execute(
             "insert or replace into uploaded values (?, ?, ?, ?, ?, ?)",
             (
@@ -135,6 +144,18 @@ class State:
             "select document_id from uploaded where connector = ? and number = ?", (connector, number)
         ).fetchone()
         return None if row is None else row[0]
+
+    def own_document_id(self, connector: str, number: str) -> int | None:
+        """L'id Paperless d'un document que ce service a créé : seuls ceux-là se corrigent."""
+        if self.foreign(connector, number):
+            return None
+        return self.document_id(connector, number)
+
+    def foreign(self, connector: str, number: str) -> bool:
+        row = self.db.execute(
+            "select 1 from foreign_documents where connector = ? and number = ?", (connector, number)
+        ).fetchone()
+        return row is not None
 
     def correct_amount(self, connector: str, number: str, amount: Decimal) -> None:
         self.db.execute(
