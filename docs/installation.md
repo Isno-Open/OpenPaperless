@@ -67,13 +67,15 @@ sed -i "s|^PAPERLESS_TOKEN=.*|PAPERLESS_TOKEN=$token|" .env
 docker compose up -d
 ```
 
-Dans Paperless, le menu gauche a maintenant une entrée **Connecteurs**.
+Dans Paperless, le menu de gauche a maintenant une entrée **Connectors**, dans la
+section Administration (son nom reste en anglais ; la page, elle, suit la langue de
+l'interface).
 
 ![La page Connecteurs](img/connectors-05-sept-fournisseurs.webp)
 
 ## 5. Brancher un premier fournisseur
 
-Dans **Connecteurs**, sur la carte d'un fournisseur :
+Dans **Connectors**, sur la carte d'un fournisseur :
 
 1. **Identifiants** : ceux de votre espace client, gardés chiffrés par le service ;
 2. **Classement** (facultatif) : correspondant, type de document, étiquettes, propriétaire.
@@ -140,7 +142,7 @@ Puis `docker compose up -d`, et reprenez à l'étape 5.
 
 | Symptôme | Cause |
 |---|---|
-| Pas de menu Connecteurs | l'image n'est pas `ghcr.io/isno-open/paperless-ngx` |
+| Pas d'entrée Connectors dans Administration | l'image n'est pas `ghcr.io/isno-open/paperless-ngx` |
 | « OpenPaperless est injoignable » | `OPENPAPERLESS_URL` ou `OPENPAPERLESS_API_TOKEN` différent entre Paperless et le service |
 | Le service redémarre en boucle | `PAPERLESS_TOKEN` vide : étape 3 |
 | « 400 Bad Request » au dépôt | `webserver` absent de `PAPERLESS_ALLOWED_HOSTS` |
