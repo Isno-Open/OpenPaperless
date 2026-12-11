@@ -120,6 +120,7 @@ async def serve() -> int:
         Paperless(url, token),
         home_assistant(),
         default_enabled,
+        screenshots=env("SCREENSHOTS"),
     )
     runner = web.AppRunner(build_app(service, api_token))
     await runner.setup()

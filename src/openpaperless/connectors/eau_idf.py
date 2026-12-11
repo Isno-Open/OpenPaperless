@@ -59,6 +59,7 @@ class EauIdf(Connector):
         await self.shot(page, "connexion")
         await page.fill("input[type=text]", self.creds["login"])
         await page.fill("input[type=password]", self.creds["password"])
+        await self.trust_device(page)
         await page.keyboard.press("Enter")
         try:
             await page.wait_for_url(lambda u: bool(HOME.search(urlparse(u).path)), timeout=TIMEOUT_MS)

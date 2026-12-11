@@ -678,3 +678,96 @@ def test_browser_does_not_announce_itself_as_headless(tmp_path):
 
     asyncio.run(open_context(Recorder(), None))
     assert "Headless" not in seen["user_agent"] and "Chrome/" in seen["user_agent"]
+
+
+@pytest.mark.parametrize(
+    "label, trusted",
+    [
+        ("Faire confiance à cet appareil pendant 14 jours", True),
+        ("Faire confiance à cet équipement", True),
+        ("Se souvenir de moi", True),
+        ("Rester connecté", True),
+        ("J'accepte les conditions générales", False),
+        ("Recevoir les offres", False),
+    ],
+)
+def test_trust_device_labels(label, trusted):
+    from openpaperless.connector import TRUST_DEVICE
+
+    assert bool(TRUST_DEVICE.search(label)) == trusted
+
+
+def test_every_login_trusts_the_device():
+    """Règle commune : chaque connexion par formulaire coche la confiance si le site la propose."""
+    import inspect
+
+    from openpaperless.connectors.ovh import Ovh
+
+    for cls in CONNECTORS.values():
+        if cls is Ovh:  # API officielle : ni formulaire ni appareil
+            continue
+        assert "self.trust_device(" in inspect.getsource(cls.login), cls.id
+
+
+# --- Bouygues Telecom : réponse de GetInvoices (forme relevée le 2026-12-11, valeurs inventées) ---
+
+BOUYGUES_RESPONSE = {
+    "data": {
+        "invoices": {
+            "factures": {
+                "duplicata": [],
+                "comptesFacturation": [
+                    {
+                        "id": "1",
+                        "factures": [
+                            {
+                                "id": "11000000001126",
+                                "mntTotFacture": 20.98,
+                                "dateFacturation": "2026-11-26T23:00:00.000Z",
+                                "dateLimitePaieFacture": "2026-12-08T23:00:00.000Z",
+                                "facturePDF": [{"href": "/comptes-facturation/1/factures/11000000001126"}],
+                            },
+                            {
+                                "id": "11000000000726",
+                                "mntTotFacture": 19.5,
+                                "dateFacturation": "2026-06-26T22:00:00.000Z",
+                                "dateLimitePaieFacture": None,
+                                "facturePDF": [{"href": "/comptes-facturation/1/factures/11000000000726"}],
+                            },
+                            {"id": "sans-pdf", "dateFacturation": "2026-10-26T23:00:00.000Z", "facturePDF": []},
+                        ],
+                    }
+                ],
+            }
+        }
+    }
+}
+
+
+def test_bouygues_parse_invoices():
+    from openpaperless.connectors.bouygues import parse_invoices
+
+    got = parse_invoices(BOUYGUES_RESPONSE)
+    assert [i.number for i in got] == ["11000000001126", "11000000000726"]  # récente d'abord, sans PDF ignorée
+    first, summer = got
+    # Minuit à Paris, écrit en UTC : 23 h en hiver, 22 h en été, le jour suivant dans les deux cas.
+    assert (first.issued, first.due, first.amount) == (date(2026, 11, 27), date(2026, 12, 9), Decimal("20.98"))
+    assert (summer.issued, summer.due) == (date(2026, 6, 27), None)
+    assert first.url == "/comptes-facturation/1/factures/11000000001126"
+
+
+def test_bouygues_graphql_errors_are_not_an_empty_list():
+    from openpaperless.connectors.bouygues import parse_invoices
+
+    with pytest.raises(RuntimeError, match="erreur"):
+        parse_invoices({"errors": [{"message": "400 Bad Request"}], "data": None})
+    with pytest.raises(RuntimeError, match="aucun compte"):
+        parse_invoices({"data": {}})
+
+
+def test_bouygues_recognises_the_sites_invoice_query():
+    from openpaperless.connectors.bouygues import is_invoices_query
+
+    assert is_invoices_query(json.dumps({"operationName": "GetInvoices", "variables": {"n": 10}}))
+    assert not is_invoices_query(json.dumps({"operationName": "SearchInvoicesOrCreditNotes"}))
+    assert not is_invoices_query("pas du json") and not is_invoices_query(None)
