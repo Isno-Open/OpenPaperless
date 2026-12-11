@@ -191,6 +191,25 @@ def build_app(service: Service, token: str) -> web.Application:
         (l'intégration en tire l'historique mensuel, le calendrier et les nouvelles factures)."""
         return web.json_response(service.summary())
 
+    async def get_pdf(request: web.Request) -> web.Response:
+        """Le PDF d'un document DÉPOSÉ PAR CE SERVICE, pour l'ouvrir depuis Home Assistant.
+
+        Le jeton de Paperless reste ici ; tout autre document de Paperless est refusé (404), le
+        relais ne doit pas ouvrir toute la bibliothèque à qui détient le jeton du service.
+        """
+        try:
+            document_id = int(request.match_info["document_id"])
+        except ValueError as e:
+            raise web.HTTPNotFound(text="document inconnu") from e
+        if service.uploader is None or not service.state.deposited(document_id):
+            raise web.HTTPNotFound(text="document inconnu")
+        pdf = await service.uploader.download(document_id)
+        return web.Response(
+            body=pdf,
+            content_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="facture-{document_id}.pdf"'},
+        )
+
     async def put_credentials(request: web.Request) -> web.Response:
         cls = connector_or_404(request)
         body = await request.json()
@@ -244,6 +263,7 @@ def build_app(service: Service, token: str) -> web.Application:
     app = web.Application(middlewares=[auth])
     app.router.add_get("/api/connectors", list_connectors)
     app.router.add_get("/api/summary", get_summary)
+    app.router.add_get("/api/documents/{document_id}/pdf", get_pdf)
     app.router.add_put("/api/connectors/{id}/credentials", put_credentials)
     app.router.add_put("/api/connectors/{id}/enabled", put_enabled)
     app.router.add_put("/api/connectors/{id}/classification", put_classification)

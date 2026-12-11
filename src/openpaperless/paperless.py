@@ -111,6 +111,12 @@ class Paperless:
         r.raise_for_status()
         return await self._wait(r.json())
 
+    async def download(self, document_id: int) -> bytes:
+        """Le PDF d'origine d'un document, tel que Paperless le garde."""
+        r = await self.http.get(f"/api/documents/{document_id}/download/", params={"original": "true"})
+        r.raise_for_status()
+        return r.content
+
     async def set_permissions(self, document_id: int, connector: Connector) -> None:
         """Propriétaire et droits choisis pour ce fournisseur : post_document ne les prend pas."""
         c = connector.classification
