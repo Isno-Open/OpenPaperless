@@ -8,16 +8,28 @@ Parcours relevé le 2026-12-10 :
 - un nouvel appareil reçoit un code de sécurité par courriel : le connecteur le demande dans la
   page Connecteurs ; la session gardée évite de le redemander.
 
-La page du code et la liste des factures restent à relever : elles se lisent derrière ce code.
+- la page « Mes factures » lit tout dans une API JSON du site
+  (`cel-facturation-ws/api/private/situation-comptable/facture`) : `factureAnnuelle` (la
+  dernière facture annuelle, avec son échéance) et `historiqueFacture.factures`, rangé par
+  année (régularisations, souscription, avoirs). Compte d'essai : 9 documents, 2022 à 2026 ;
+- chaque document porte une adresse d'archive, déjà encodée une fois ; le site la télécharge
+  par `cel-ws/api/private/document/mobile/<adresse encodée une seconde fois>/<nom>.pdf`, et
+  sans ce nom final la réponse est un 404.
+
+Client mensualisé : les mensualités ne sont pas des factures, seules les factures et avoirs
+sont déposés.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import replace
+from decimal import Decimal
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from playwright.async_api import Page
 
-from ..connector import Category, Connector, Invoice, LoginError
+from ..connector import Category, Connector, Invoice, LoginError, parse_french_date
 
 INVOICES_URL = "https://particuliers.engie.fr/espace-client/prive/mes-factures.html"
 LOGIN_PAGE = re.compile(r"/login-page/")
@@ -30,6 +42,12 @@ CODE_FIELD = (
     ":not([type=email]):not([type=password]):not([type=search])"
 )
 SUBMIT_CODE = re.compile("Valider|Confirmer|Continuer|Envoyer")
+SITE = "https://particuliers.engie.fr"
+SITUATION_API = SITE + "/cel-facturation-ws/api/private/situation-comptable/facture"
+DOCUMENT_API = SITE + "/cel-ws/api/private/document/mobile/"
+PDF_NAME = "/facture.pdf"  # le site exige un nom de fichier au bout de l'adresse
+CREDIT_NOTE = "Avoir"
+NEGATIVE = "NEGATIVE"  # type Engie d'un document en faveur du client
 WAIT_MS = 45_000
 POLL_MS = 1_000
 
@@ -90,4 +108,51 @@ class Engie(Connector):
 
     async def list_invoices(self, page: Page) -> list[Invoice]:
         await self.shot(page, "factures")
-        raise NotImplementedError("engie : la liste des factures reste à relever")
+        r = await page.request.get(SITUATION_API)
+        if r.status != 200:
+            raise RuntimeError(f"engie : la liste des factures a répondu {r.status}")
+        return parse_situation(await r.json())
+
+    async def download(self, page: Page, invoice: Invoice) -> bytes:
+        r = await page.request.get(DOCUMENT_API + quote(invoice.url, safe="") + PDF_NAME)
+        body = await r.body()
+        if r.status != 200 or not body.startswith(b"%PDF"):
+            raise RuntimeError(f"engie : {invoice.number} n'est pas un PDF (HTTP {r.status})")
+        return body
+
+
+def doc_id(archive_url: str) -> str | None:
+    """Le docId de l'adresse d'archive, identifiant stable du document."""
+    found = parse_qs(urlparse(unquote(archive_url)).query).get("docId")
+    return found[0] if found else None
+
+
+def _invoice(url: str | None, issued: str | None, amount: str | None, kind: str | None, due=None) -> Invoice | None:
+    number = doc_id(url or "")
+    day = parse_french_date(issued or "")
+    if number is None or day is None:
+        return None
+    value = None if amount is None else Decimal(amount)
+    invoice = Invoice(number=number, issued=day, url=url or "", amount=value, due=due)
+    # Un document en faveur du client est un avoir, pas une facture.
+    return replace(invoice, document_type=CREDIT_NOTE) if kind == NEGATIVE else invoice
+
+
+def parse_situation(data: dict) -> list[Invoice]:
+    """Réponse de situation-comptable/facture → factures et avoirs, le plus récent en premier."""
+    out: dict[str, Invoice] = {}
+    annual = data.get("factureAnnuelle") or {}
+    if found := _invoice(
+        annual.get("url"),
+        annual.get("dateEmission"),
+        annual.get("montant"),
+        None,
+        due=parse_french_date(annual.get("dateEcheance") or ""),
+    ):
+        out[found.number] = found
+    for documents in ((data.get("historiqueFacture") or {}).get("factures") or {}).values():
+        for d in documents:
+            found = _invoice(d.get("url"), d.get("dateFormated"), d.get("montant"), d.get("type"))
+            if found and found.number not in out:
+                out[found.number] = found
+    return sorted(out.values(), key=lambda i: i.issued, reverse=True)
