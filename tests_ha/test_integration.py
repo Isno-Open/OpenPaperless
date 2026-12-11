@@ -318,3 +318,16 @@ async def test_a_pending_code_is_not_notified_again_after_a_reload(hass, aioclie
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert len(events) == 2
+
+
+async def test_the_backlog_of_a_provider_still_on_its_first_run_is_not_announced(hass, aioclient_mock):
+    """Bouygues dépose son historique pendant son premier passage (pas encore réussi) : silence.
+    Free, en place, annonce sa nouvelle facture."""
+    entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)])
+    events = []
+    hass.bus.async_listen(EVENT_NEW_INVOICE, events.append)
+    backlog = [{**document(f"B{m}", f"2026-{m:02d}-05", 20.0), "connector": "bouygues"} for m in (9, 10, 11)]
+    mock_service(aioclient_mock, [document("F1", "2026-11-02", 49.99), document("F2", "2026-12-02", 20.98), *backlog])
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert [e.data["number"] for e in events] == ["F2"]
