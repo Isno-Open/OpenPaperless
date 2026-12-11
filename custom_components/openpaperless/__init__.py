@@ -58,6 +58,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: OpenPaperlessConfigEntry
         hass.data[f"{DOMAIN}_view"] = True
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Les préférences de notification sont restaurées : le relevé suivant peut annoncer.
+    coordinator.ready = True
+    await coordinator.async_request_refresh()
 
     if entry.options.get(CONF_DASHBOARD, True):
 

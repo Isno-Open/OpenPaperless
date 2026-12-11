@@ -15,21 +15,21 @@ from .model import Document, monthly_sums
 _LAST = f"{DOMAIN}_statistics_signature"
 
 
-def statistic_id(connector: str | None) -> str:
-    return (
-        f"{DOMAIN}:{STATISTIC_TOTAL}"
-        if connector is None
-        else f"{DOMAIN}:{STATISTIC_TOTAL}_{connector.replace('-', '_')}"
-    )
+def statistic_id(entry_id: str, connector: str | None) -> str:
+    """Propre à l'entrée de configuration : deux services OpenPaperless dans le même Home
+    Assistant gardent chacun leur historique au lieu d'écraser celui de l'autre."""
+    base = f"{DOMAIN}:{STATISTIC_TOTAL}_{entry_id.lower()}"
+    return base if connector is None else f"{base}_{connector.replace('-', '_')}"
 
 
-async def import_statistics(hass: HomeAssistant, documents: list[Document]) -> None:
+async def import_statistics(hass: HomeAssistant, entry_id: str, documents: list[Document]) -> None:
     """Réimporte les totaux mensuels quand les documents changent. L'import remplace les
     points existants : relancé à l'identique, il ne double rien."""
     signature = hash(tuple(sorted((d.key, d.amount, d.issued) for d in documents)))
-    if hass.data.get(_LAST) == signature:
+    done: dict[str, int] = hass.data.setdefault(_LAST, {})
+    if done.get(entry_id) == signature:
         return
-    hass.data[_LAST] = signature
+    done[entry_id] = signature
     providers = {d.connector: d.provider for d in documents}
     for connector, name in [(None, "Factures : dépenses"), *((c, f"Factures : {p}") for c, p in providers.items())]:
         rows = monthly_sums(documents, connector)
@@ -40,7 +40,7 @@ async def import_statistics(hass: HomeAssistant, documents: list[Document]) -> N
             has_sum=True,
             name=name,
             source=DOMAIN,
-            statistic_id=statistic_id(connector),
+            statistic_id=statistic_id(entry_id, connector),
             unit_class=None,
             unit_of_measurement=CURRENCY,
         )

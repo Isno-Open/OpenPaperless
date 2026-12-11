@@ -236,3 +236,19 @@ async def test_the_card_is_served_and_loaded(hass, aioclient_mock, hass_client_n
     assert any(u.startswith(f"{CARD_URL}?v=") for u in hass.data[DATA_EXTRA_MODULE_URL].urls)
     r = await (await hass_client_no_auth()).get(CARD_URL)
     assert r.status == 200 and "openpaperless-card" in await r.text()
+
+
+async def test_nothing_is_announced_or_marked_seen_before_preferences_are_restored(hass, aioclient_mock):
+    entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)])
+    coordinator = entry.runtime_data
+    events = []
+    hass.bus.async_listen(EVENT_NEW_INVOICE, events.append)
+    coordinator.ready = False  # comme au démarrage, avant les interrupteurs
+    mock_service(aioclient_mock, [document("F1", "2026-11-02", 49.99), document("F2", "2026-12-02", 20.98)])
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert events == []
+    coordinator.ready = True
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert [e.data["number"] for e in events] == ["F2"]  # pas perdue : annoncée une fois prêt

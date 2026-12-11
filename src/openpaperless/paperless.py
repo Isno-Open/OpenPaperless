@@ -119,11 +119,15 @@ class Paperless:
     async def correct(self, document_id: int, connector: Connector, invoice: Invoice) -> None:
         """Montant et type d'un document déjà déposé, quand le site les a donnés autrement.
 
-        Les trois champs sont renvoyés ensemble : Paperless retire ceux qu'une modification omet.
-        Un type de document choisi par l'utilisateur dans le classement reste le sien.
+        Paperless remplace TOUTE la liste des champs personnalisés d'un document modifié : on
+        part donc de ceux qu'il porte déjà (posés par l'utilisateur ou un workflow), et seuls les
+        nôtres changent. Un type de document choisi dans le classement reste celui de l'utilisateur.
         """
-        fields = await self._fields(invoice)
-        body: dict = {"custom_fields": [{"field": int(k), "value": v} for k, v in fields.items()]}
+        r = await self.http.get(f"/api/documents/{document_id}/")
+        r.raise_for_status()
+        current = {str(f["field"]): f["value"] for f in r.json().get("custom_fields", [])}
+        merged = current | await self._fields(invoice)
+        body: dict = {"custom_fields": [{"field": int(k), "value": v} for k, v in merged.items()]}
         if connector.classification.document_type is None and invoice.document_type:
             body["document_type"] = await self._ensure("document_types", invoice.document_type)
         r = await self.http.patch(f"/api/documents/{document_id}/", json=body)

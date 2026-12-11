@@ -145,3 +145,10 @@ def test_rental_line_only_with_rental():
     shown = lambda config: [x["entity"] for x in config["views"][0]["cards"][0]["entities"]]
     assert shown(build_config(entities, [])) == ["sensor.m"]
     assert shown(build_config(entities, [], rental=True)) == ["sensor.m", "sensor.l"]
+
+
+def test_statistics_are_namespaced_by_entry():
+    from custom_components.openpaperless.history import statistic_id
+
+    assert statistic_id("01ABC", "eau-idf") == "openpaperless:depenses_01abc_eau_idf"
+    assert statistic_id("01ABC", None) != statistic_id("01XYZ", None)  # deux services, deux historiques
