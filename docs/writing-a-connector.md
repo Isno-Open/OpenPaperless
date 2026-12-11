@@ -87,11 +87,23 @@ Les règles que les essais font respecter :
 
 ## 3. L'éprouver
 
+Une fois, dans le dépôt :
+
 ```sh
+python -m venv .venv && . .venv/bin/activate
+pip install -e . && playwright install chromium
+```
+
+Puis :
+
+```sh
+OPENPAPERLESS_DATA=/tmp/op-data \
 OPENPAPERLESS_CONNECTORS=exemple EXEMPLE_LOGIN=... EXEMPLE_PASSWORD=... \
 OPENPAPERLESS_SCREENSHOTS=/tmp/shots \
   python -m openpaperless --dry-run
 ```
+
+(`OPENPAPERLESS_DATA` : hors conteneur, le dossier de données par défaut `/data` n'existe pas.)
 
 `--dry-run` liste ce que le connecteur trouve, sans rien déposer ;
 `OPENPAPERLESS_SCREENSHOTS` garde une capture de chaque étape (indispensable quand un site

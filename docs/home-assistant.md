@@ -18,7 +18,7 @@ connecteurs, dans la page ou dans le PDF, au moment du dépôt.
 1. Le service doit être joignable depuis Home Assistant : publier son port dans le
    `docker-compose.yml` (`ports: ["8080:8080"]`). Toute requête exige le jeton
    `OPENPAPERLESS_API_TOKEN`.
-2. HACS → Intégrations → menu → **Dépôts personnalisés** : ajouter
+2. Dans HACS, le menu ⋮ en haut à droite, **Dépôts personnalisés** : ajouter
    `https://github.com/Isno-Open/OpenPaperless`, catégorie « Intégration ». Installer
    **OpenPaperless**, puis redémarrer Home Assistant.
 3. Paramètres → Appareils et services → **Ajouter une intégration** → OpenPaperless :
