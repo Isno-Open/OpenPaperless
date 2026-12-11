@@ -178,11 +178,15 @@ class Service:
     async def schedule(self) -> None:
         """Passe chez chaque connecteur activé quand son passage est dû ; un connecteur à la fois."""
         while True:
-            for cid in self.due_ids(datetime.now(UTC)):
-                if self.start(cid):
-                    while cid in self.running:
-                        await asyncio.sleep(1)
+            await self.tick(datetime.now(UTC))
             await asyncio.sleep(SCHEDULE_TICK.total_seconds())
+
+    async def tick(self, now: datetime) -> None:
+        """Un tour : les passages dus, l'un après l'autre."""
+        for cid in self.due_ids(now):
+            if self.start(cid):
+                while cid in self.running:
+                    await asyncio.sleep(1)
 
 
 def build_app(service: Service, token: str) -> web.Application:

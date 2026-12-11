@@ -261,7 +261,12 @@ def test_only_connectors_due_are_run(tmp_path):
 
     from openpaperless.connector import Invoice
 
-    service = make_service(tmp_path, None)
+    ran = []
+
+    async def runner(cid):
+        ran.append(cid)
+
+    service = make_service(tmp_path, runner)
     for cid in ("free", "ovh"):
         service.vault.set_credentials(cid, {k: "x" for k in CONNECTORS[cid].credentials})
         service.vault.set_enabled(cid, True)
@@ -271,3 +276,5 @@ def test_only_connectors_due_are_run(tmp_path):
     now = datetime.now(UTC)
     assert service.due_ids(now) == ["ovh"]  # jamais passé chez OVH ; Free vient de passer
     assert "free" in service.due_ids(now + timedelta(days=32))  # un mois de silence au plus
+    asyncio.run(service.tick(now))
+    assert ran == ["ovh"]
