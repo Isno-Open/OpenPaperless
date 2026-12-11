@@ -111,6 +111,12 @@ implémente `login` et `list_invoices`. Voir [`connectors/free.py`](src/openpape
 Chaque connecteur a sa page dans `docs/connectors/`, avec les captures du parcours ; un
 test refuse un connecteur sans documentation.
 
+Quand le site demande un code, le connecteur le demande dans la page Connecteurs
+(`await self.code(...)`), jamais ailleurs. Et quand le formulaire propose « faire confiance
+à cet appareil » ou « se souvenir de moi », il le coche (`await self.trust_device(...)`) :
+un code saisi une fois doit servir le plus longtemps possible. Un test vérifie que chaque
+connexion par formulaire l'appelle.
+
 ## Licence
 
 AGPL-3.0. Certains parcours s'inspirent des connecteurs du projet
