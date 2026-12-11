@@ -1,0 +1,13 @@
+{
+  "domain": "openpaperless",
+  "name": "OpenPaperless",
+  "codeowners": ["@Shad107"],
+  "config_flow": true,
+  "dependencies": ["recorder", "lovelace", "frontend"],
+  "documentation": "https://github.com/Isno-Open/OpenPaperless",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Isno-Open/OpenPaperless/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

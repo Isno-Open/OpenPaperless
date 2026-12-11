@@ -1,0 +1,65 @@
+"""Intégration Home Assistant d'OpenPaperless : factures, échéances et codes, sans configuration.
+
+Elle lit l'API du service OpenPaperless (celle de la page Connecteurs de Paperless) et en tire :
+un appareil par fournisseur, l'appareil « Factures », un calendrier des échéances, l'historique
+mensuel dans les statistiques, un tableau de bord tenu à jour, et des notifications facultatives.
+"""
+
+from __future__ import annotations
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .api import OpenPaperlessApi
+from .const import CONF_DASHBOARD, CONF_TOKEN, CONF_URL, DOMAIN
+from .coordinator import OpenPaperlessCoordinator
+from .dashboard import async_remove_dashboard, async_update_dashboard
+from .history import statistic_id
+from .view import DocumentView
+
+PLATFORMS = [Platform.SENSOR, Platform.BUTTON, Platform.TEXT, Platform.CALENDAR]
+
+type OpenPaperlessConfigEntry = ConfigEntry[OpenPaperlessCoordinator]
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: OpenPaperlessConfigEntry) -> bool:
+    api = OpenPaperlessApi(async_get_clientsession(hass), entry.data[CONF_URL], entry.data[CONF_TOKEN])
+    coordinator = OpenPaperlessCoordinator(hass, entry, api)
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = coordinator
+
+    if not hass.data.get(f"{DOMAIN}_view"):
+        hass.http.register_view(DocumentView())
+        hass.data[f"{DOMAIN}_view"] = True
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    if entry.options.get(CONF_DASHBOARD, True):
+
+        @callback
+        def refresh_dashboard() -> None:
+            snap = coordinator.data
+            providers = [(cid, c["name"]) for cid, c in snap.connectors.items()]
+            with_documents = sorted({d.connector for d in snap.documents})
+            hass.async_create_task(
+                async_update_dashboard(hass, entry.entry_id, providers, [statistic_id(c) for c in with_documents])
+            )
+
+        entry.async_on_unload(coordinator.async_add_listener(refresh_dashboard))
+        refresh_dashboard()
+
+    entry.async_on_unload(entry.add_update_listener(_reload))
+    return True
+
+
+async def _reload(hass: HomeAssistant, entry: OpenPaperlessConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: OpenPaperlessConfigEntry) -> bool:
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        async_remove_dashboard(hass)
+    return unloaded
