@@ -411,6 +411,7 @@ def test_afedim_rows_and_pdf():
     assert parse_pdf("Solde au 17/11/2026 0,00") is None  # hors compte propriétaire : on ne devine pas
     assert parse_pdf("rien") is None
     assert Afedim.document_type == "Compte-rendu de gérance"
+    assert Afedim.reading > Connector.reading  # sa lecture a changé : les dépôts d'avant sont relus
 
 
 def test_document_type_is_the_connectors():
