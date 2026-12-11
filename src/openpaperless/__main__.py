@@ -1,7 +1,12 @@
-"""Point d'entrée : `python -m openpaperless [--once] [--dry-run] [--limit N]`.
+"""Point d'entrée.
 
-Toute la configuration passe par des variables d'environnement, listées dans le README.
-Les identifiants d'un connecteur se nomment <ID>_<CLÉ> : FREE_LOGIN, FREE_PASSWORD...
+    openpaperless                 service : API de la page Connecteurs + passages automatiques
+    openpaperless --once          un passage des connecteurs de OPENPAPERLESS_CONNECTORS, puis sortie
+    openpaperless --dry-run       inventaire sans rien déposer
+
+La configuration passe par des variables d'environnement, listées dans le README. En
+mode service, les identifiants se saisissent dans la page Connecteurs ; les variables
+<ID>_<CLÉ> (FREE_LOGIN...) restent un repli.
 """
 
 from __future__ import annotations
@@ -11,19 +16,22 @@ import asyncio
 import logging
 import os
 import sys
-import time
 from pathlib import Path
 
+from aiohttp import web
 from playwright.async_api import async_playwright
 
 from .connectors import CONNECTORS
 from .homeassistant import HomeAssistant
 from .paperless import Paperless
 from .runner import run_connector, screenshots_dir
+from .server import Service, build_app
 from .state import State
+from .vault import Vault, load_key
 
 DEFAULT_INTERVAL_HOURS = 24
 DEFAULT_MQTT_PORT = 1883
+DEFAULT_API_PORT = 8080
 
 
 def env(name: str, default: str | None = None) -> str | None:
@@ -48,14 +56,7 @@ async def run_once(args: argparse.Namespace) -> int:
             print("PAPERLESS_URL et PAPERLESS_TOKEN sont obligatoires (sauf avec --dry-run)")
             return 2
         paperless = Paperless(url, token)
-    ha = None
-    if os.environ.get("MQTT_HOST") and not args.dry_run:
-        ha = HomeAssistant(
-            os.environ["MQTT_HOST"],
-            int(os.environ.get("MQTT_PORT", DEFAULT_MQTT_PORT)),
-            os.environ.get("MQTT_USER"),
-            os.environ.get("MQTT_PASSWORD"),
-        )
+    ha = None if args.dry_run else home_assistant()
     failures = 0
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
@@ -79,6 +80,44 @@ async def run_once(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def home_assistant() -> HomeAssistant | None:
+    if not os.environ.get("MQTT_HOST"):
+        return None
+    return HomeAssistant(
+        os.environ["MQTT_HOST"],
+        int(os.environ.get("MQTT_PORT", DEFAULT_MQTT_PORT)),
+        os.environ.get("MQTT_USER"),
+        os.environ.get("MQTT_PASSWORD"),
+    )
+
+
+async def serve() -> int:
+    url, token, api_token = (
+        os.environ.get("PAPERLESS_URL"),
+        os.environ.get("PAPERLESS_TOKEN"),
+        env("API_TOKEN"),
+    )
+    if not url or not token or not api_token:
+        print("PAPERLESS_URL, PAPERLESS_TOKEN et OPENPAPERLESS_API_TOKEN sont obligatoires en mode service")
+        return 2
+    data = Path(env("DATA", "/data"))
+    data.mkdir(parents=True, exist_ok=True)
+    default_enabled = {c.strip() for c in (env("CONNECTORS") or "").split(",") if c.strip()}
+    service = Service(
+        data,
+        State(data / "state.sqlite"),
+        Vault(data / "vault.sqlite", load_key(data)),
+        Paperless(url, token),
+        home_assistant(),
+        default_enabled,
+    )
+    runner = web.AppRunner(build_app(service, api_token))
+    await runner.setup()
+    await web.TCPSite(runner, "0.0.0.0", int(env("API_PORT", str(DEFAULT_API_PORT)))).start()
+    await service.schedule(float(env("INTERVAL_HOURS", str(DEFAULT_INTERVAL_HOURS))))
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="openpaperless")
     parser.add_argument("--once", action="store_true", help="un seul passage, puis sortie")
@@ -89,10 +128,7 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # une ligne par requête noie le journal
     if args.once or args.dry_run:
         sys.exit(asyncio.run(run_once(args)))
-    hours = float(env("INTERVAL_HOURS", str(DEFAULT_INTERVAL_HOURS)))
-    while True:
-        asyncio.run(run_once(args))
-        time.sleep(hours * 3600)
+    sys.exit(asyncio.run(serve()))
 
 
 if __name__ == "__main__":
