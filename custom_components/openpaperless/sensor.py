@@ -92,7 +92,7 @@ SUMMARY_SENSORS = (
 )
 
 LISTS_SENSOR = "month_total"
-"""Le capteur qui porte les listes (à venir, mois, dernières factures) en attributs."""
+"""Le capteur qui porte les listes (à payer, dépenses du mois, dernières factures) en attributs."""
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
@@ -140,7 +140,7 @@ class OpenPaperlessSummarySensor(OpenPaperlessEntity, SensorEntity):
     entity_description: SummarySensor
     # Des listes de plusieurs dizaines de lignes : utiles à l'affichage, pas à l'historique
     # (l'enregistreur refuse de toute façon des attributs de plus de 16 Ko).
-    _unrecorded_attributes = frozenset({"a_venir", "ce_mois", "mois", "dernieres"})
+    _unrecorded_attributes = frozenset({"a_venir", "ce_mois", "dernieres"})
 
     def __init__(self, coordinator: OpenPaperlessCoordinator, description: SummarySensor) -> None:
         super().__init__(coordinator, SUMMARY_DEVICE, description.key)
@@ -175,6 +175,5 @@ class OpenPaperlessSummarySensor(OpenPaperlessEntity, SensorEntity):
         return {
             "a_venir": [row(d) for d in to_pay(snap.documents, today, UPCOMING_DAYS)],
             "ce_mois": [row(d) for d in month_expenses(snap.documents, today)],
-            "mois": snap.summary.get("attributes", {}).get("mois", []),
             "dernieres": [row(d) for d in recent],
         }

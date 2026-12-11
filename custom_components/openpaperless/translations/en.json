@@ -78,7 +78,7 @@
         "name": "Next payment provider"
       },
       "income_month": {
-        "name": "Income this month"
+        "name": "Rental this month"
       },
       "next_check": {
         "name": "Next check"

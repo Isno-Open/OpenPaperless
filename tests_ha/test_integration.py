@@ -126,7 +126,9 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
 
     cal = hass.states.get(entity(hass, "free", "calendar", "calendar"))
     assert cal.attributes["message"] == "Free 49,99 €"
-    assert "message" not in hass.states.get(entity(hass, "bouygues", "calendar", "calendar")).attributes  # rien chez lui
+    assert (
+        "message" not in hass.states.get(entity(hass, "bouygues", "calendar", "calendar")).attributes
+    )  # rien chez lui
     assert hass.states.get(entity(hass, "free", "next_check")).state == "2026-12-30T00:00:00+00:00"
 
     dashboard = hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL]
