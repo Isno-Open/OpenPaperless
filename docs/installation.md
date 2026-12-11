@@ -9,7 +9,9 @@ Il vous faut :
 - une machine qui reste allumée, avec **Docker** et **Docker Compose** : un serveur, un
   NAS, un mini-PC, un Raspberry Pi 4 ou 5 en 64 bits (images amd64 et arm64) ;
 - environ 2 Go de mémoire libre (Paperless reconnaît le texte des PDF) ;
-- facultatif : **Home Assistant** avec **HACS**, pour le tableau de bord.
+- facultatif : **Home Assistant** 2026.2 ou plus récent, avec **HACS**, pour le tableau de bord.
+
+Les commandes sont écrites pour Linux (le `sed -i` de macOS demande `sed -i ''`).
 
 Vous avez déjà Paperless-ngx ? Allez à [Avec un Paperless-ngx existant](#avec-un-paperless-ngx-existant).
 
@@ -43,6 +45,7 @@ Puis, à la main dans `.env` :
 | `PAPERLESS_HOST` | le même nom ou la même adresse, seul : `192.168.1.20` |
 | `PAPERLESS_ADMIN_USER` | votre identifiant dans Paperless |
 | `PAPERLESS_ADMIN_PASSWORD` | son mot de passe |
+| `PAPERLESS_PORT`, `OPENPAPERLESS_PORT` | facultatif : les ports publiés, 8000 et 8080 par défaut, si la machine les utilise déjà |
 
 `PAPERLESS_TOKEN` reste vide pour l'instant : il n'existe qu'une fois Paperless lancé.
 
@@ -79,7 +82,8 @@ Dans **Connectors**, sur la carte d'un fournisseur :
 
 1. **Identifiants** : ceux de votre espace client, gardés chiffrés par le service ;
 2. **Classement** (facultatif) : correspondant, type de document, étiquettes, propriétaire.
-   Par défaut, le nom du fournisseur et le type « Facture » ;
+   Par défaut, le nom du fournisseur, le type « Facture » et l'étiquette de sa catégorie
+   (« Abonnements », « Énergie et eau »...) ;
 3. **Récupérer**. Si le site envoie un code par SMS ou par courriel, la carte le demande :
    tapez-le, le service reprend là où il attendait. Le service coche « faire confiance à
    cet appareil » partout où le site le propose, pour que le code serve longtemps.
@@ -90,9 +94,9 @@ attendue.
 
 ## 6. Home Assistant
 
-1. Le service répond sur le port 8080 de la machine, et toujours avec le jeton
-   `OPENPAPERLESS_API_TOKEN` de `.env`.
-2. HACS, Intégrations, menu, **Dépôts personnalisés** : ajouter
+1. Le service répond sur le port 8080 de la machine (ou `OPENPAPERLESS_PORT`), et toujours
+   avec le jeton `OPENPAPERLESS_API_TOKEN` de `.env`.
+2. Dans HACS, le menu ⋮ en haut à droite, **Dépôts personnalisés** : ajouter
    `https://github.com/Isno-Open/OpenPaperless`, catégorie « Intégration ». Installer
    **OpenPaperless**, puis redémarrer Home Assistant.
 3. Paramètres, Appareils et services, **Ajouter une intégration**, OpenPaperless :
@@ -116,25 +120,50 @@ Assistant, HACS propose les mises à jour de l'intégration.
 
 Le volume `opdata` contient la **clé** qui chiffre vos identifiants (`secret.key`) : sans
 elle, il faudra les saisir à nouveau. Sauvegardez-le avec ceux de Paperless (`data`,
-`media`, `pgdata`), ou exportez Paperless avec son outil `document_exporter`.
+`media`, `pgdata`), ou exportez Paperless avec son outil `document_exporter`. Docker
+préfixe ces volumes du nom du dossier : `openpaperless_opdata`, `openpaperless_pgdata`...
+(`docker volume ls` les liste).
 
 ## Avec un Paperless-ngx existant
 
-Rien à réinstaller. Dans votre `docker-compose.yml` :
+Rien à réinstaller. Vérifiez d'abord votre version de Paperless-ngx (en bas du menu de
+gauche) : l'image avec la page Connecteurs suit les versions de Paperless-ngx avec quelques
+jours de décalage, et sa version est dans son étiquette (`ghcr.io/isno-open/paperless-ngx:3.5.1`).
+Ne revenez pas à une version plus ancienne que la vôtre : attendez la suivante.
 
-1. remplacez l'image de Paperless par `ghcr.io/isno-open/paperless-ngx:latest` : mêmes
-   volumes, mêmes réglages, la page Connecteurs en plus ;
+Dans votre `docker-compose.yml` :
+
+1. remplacez l'image de Paperless par `ghcr.io/isno-open/paperless-ngx` à votre version :
+   mêmes volumes, mêmes réglages, la page Connecteurs en plus ;
 2. ajoutez à son `environment` :
 
    ```yaml
    OPENPAPERLESS_URL: http://openpaperless:8080
-   OPENPAPERLESS_API_TOKEN: <le jeton tiré au hasard>
+   OPENPAPERLESS_API_TOKEN: <un jeton tiré au hasard : openssl rand -hex 24>
    ```
 
-   et le nom `webserver` (le nom de son service dans le compose) à `PAPERLESS_ALLOWED_HOSTS` ;
-3. ajoutez le service `openpaperless` tel qu'il est dans
-   [deploy/docker-compose.yml](../deploy/docker-compose.yml), avec un jeton d'API de
-   Paperless (Mon profil, Jeton d'API) dans `PAPERLESS_TOKEN`.
+   Si votre compose règle `PAPERLESS_URL` ou `PAPERLESS_ALLOWED_HOSTS`, ajoutez à
+   `PAPERLESS_ALLOWED_HOSTS` le nom de ce service dans le compose (souvent `webserver`).
+   Sinon, n'ajoutez rien : Paperless accepte déjà tous les noms, et en créer la liste
+   bloquerait votre navigateur ;
+3. ajoutez le service, en remplaçant les trois valeurs :
+
+   ```yaml
+     openpaperless:
+       image: ghcr.io/isno-open/openpaperless:latest
+       restart: unless-stopped
+       depends_on: [webserver]
+       ports: ["8080:8080"]
+       volumes: [opdata:/data]
+       environment:
+         PAPERLESS_URL: http://webserver:8000
+         PAPERLESS_TOKEN: <jeton d'API de Paperless : Mon profil, Jeton d'API>
+         OPENPAPERLESS_API_TOKEN: <le même jeton qu'à l'étape 2>
+         OPENPAPERLESS_PAPERLESS_PUBLIC_URL: <l'adresse de Paperless dans le navigateur>
+         TZ: Europe/Paris
+   ```
+
+   et `opdata:` sous `volumes:` en bas du fichier.
 
 Puis `docker compose up -d`, et reprenez à l'étape 5.
 
@@ -142,8 +171,10 @@ Puis `docker compose up -d`, et reprenez à l'étape 5.
 
 | Symptôme | Cause |
 |---|---|
-| Pas d'entrée Connectors dans Administration | l'image n'est pas `ghcr.io/isno-open/paperless-ngx` |
-| « OpenPaperless est injoignable » | `OPENPAPERLESS_URL` ou `OPENPAPERLESS_API_TOKEN` différent entre Paperless et le service |
+| Pas d'entrée Connectors dans Administration | l'image n'est pas `ghcr.io/isno-open/paperless-ngx`, ou le compte n'est pas administrateur |
+| « OpenPaperless est injoignable » | `OPENPAPERLESS_URL` faux, ou le service n'est pas démarré |
+| « OpenPaperless refuse le jeton » | `OPENPAPERLESS_API_TOKEN` différent entre Paperless et le service |
+| « OpenPaperless n'est pas configuré » | `OPENPAPERLESS_URL` ou `OPENPAPERLESS_API_TOKEN` absent côté Paperless |
 | Le service redémarre en boucle | `PAPERLESS_TOKEN` vide : étape 3 |
 | « 400 Bad Request » au dépôt | `webserver` absent de `PAPERLESS_ALLOWED_HOSTS` |
 | Home Assistant : « Jeton refusé » | ce n'est pas `OPENPAPERLESS_API_TOKEN` de `.env` |
