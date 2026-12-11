@@ -15,7 +15,6 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import AuthError, OpenPaperlessApi, OpenPaperlessError
 from .const import (
     CONF_NOTIFY_CODE,
-    CONF_NOTIFY_NEW_INVOICE,
     DOMAIN,
     EVENT_CODE_REQUESTED,
     EVENT_NEW_INVOICE,
@@ -45,6 +44,8 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
         self._store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}.seen")
         self._seen: set[str] | None = None
         self._prompts: dict[str, str | None] = {}
+        # Fournisseurs dont les nouvelles factures se notifient : tenu par leurs interrupteurs.
+        self.notify_new: dict[str, bool] = {}
         self._loaded = False
 
     async def _async_update_data(self) -> Snapshot:
@@ -84,8 +85,8 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
                     "document_id": d.document_id,
                 },
             )
-        if fresh and options.get(CONF_NOTIFY_NEW_INVOICE):
-            await notify(self.hass, options, fresh)
+        if wanted := [d for d in fresh if self.notify_new.get(d.connector)]:
+            await notify(self.hass, options, wanted)
         seen = {d.key for d in snap.documents}
         if seen != self._seen:
             self._seen = seen

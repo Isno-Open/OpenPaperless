@@ -23,7 +23,6 @@
       "init": {
         "title": "Notifications et tableau de bord",
         "data": {
-          "notify_new_invoice": "Notifier chaque nouvelle facture",
           "notify_code": "Notifier quand un site demande un code",
           "notify_targets": "Envoyer à (téléphones) ; vide = notification dans Home Assistant",
           "dashboard": "Créer et tenir à jour le tableau de bord « Factures »"
@@ -80,6 +79,9 @@
       },
       "income_month": {
         "name": "Revenus du mois"
+      },
+      "next_check": {
+        "name": "Prochaine vérification"
       }
     },
     "button": {
@@ -95,6 +97,11 @@
     "calendar": {
       "calendar": {
         "name": "Échéances"
+      }
+    },
+    "switch": {
+      "notify_new": {
+        "name": "Notifier les nouvelles factures"
       }
     }
   }

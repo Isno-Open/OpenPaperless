@@ -7,7 +7,6 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.openpaperless.const import (
-    CONF_NOTIFY_NEW_INVOICE,
     CONF_TOKEN,
     CONF_URL,
     DASHBOARD_URL,
@@ -35,6 +34,7 @@ CONNECTORS = [
         "invoices": 2,
         "code_prompt": None,
         "last_run": {"at": "2026-12-11T10:00:00+00:00", "ok": True, "message": ""},
+        "next_check": "2026-12-30T00:00:00+00:00",
     },
     {
         "id": "bouygues",
@@ -126,20 +126,26 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
     assert "authSig=" in november["documents"][0]["pdf"]
     assert lists["ce_mois"] == []  # ni F1 (novembre) ni F2 (2099) ne sont du mois en cours
 
-    cal = hass.states.get(entity(hass, "factures", "calendar", "calendar"))
+    cal = hass.states.get(entity(hass, "free", "calendar", "calendar"))
     assert cal.attributes["message"] == "Free 49,99 €"
+    assert hass.states.get(entity(hass, "free", "next_check")).state == "2026-12-30T00:00:00+00:00"
 
     dashboard = hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL]
     config = await dashboard.async_load(False)
     assert [v["path"] for v in config["views"]] == ["vue", "fournisseurs"]
     assert [c["title"] for c in config["views"][1]["cards"]] == ["Free", "Bouygues Telecom"]
+    calendar = next(c for c in config["views"][0]["cards"] if c["type"] == "calendar")
+    assert len(calendar["entities"]) == 2  # un calendrier par fournisseur
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert DASHBOARD_URL not in hass.data[LOVELACE_DATA].dashboards
 
 
 async def test_new_invoice_event_and_notification(hass, aioclient_mock):
-    entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)], {CONF_NOTIFY_NEW_INVOICE: True})
+    entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)])
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": entity(hass, "free", "notify_new", "switch")}, blocking=True
+    )
     events = []
     hass.bus.async_listen(EVENT_NEW_INVOICE, events.append)
 
@@ -165,3 +171,17 @@ async def test_pdf_view_needs_auth(hass, aioclient_mock, hass_client, hass_clien
     assert (await (await hass_client_no_auth()).get(path)).status == 401
     r = await (await hass_client()).get(path)
     assert r.status == 200 and await r.read() == b"%PDF-1.7 facture"
+
+
+async def test_no_notification_when_the_provider_switch_is_off(hass, aioclient_mock):
+    entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)])
+    events = []
+    hass.bus.async_listen(EVENT_NEW_INVOICE, events.append)
+    mock_service(aioclient_mock, [document("F1", "2026-11-02", 49.99), document("F2", "2026-12-02", 20.98)])
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    from homeassistant.components.persistent_notification import _async_get_or_create_notifications
+
+    assert [e.data["number"] for e in events] == ["F2"]  # l'événement part toujours, pour les automatisations
+    assert not any("20,98" in n["message"] for n in _async_get_or_create_notifications(hass).values())

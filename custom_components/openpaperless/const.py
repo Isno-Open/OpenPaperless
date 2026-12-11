@@ -10,12 +10,12 @@ DOMAIN = "openpaperless"
 CONF_URL = "url"
 CONF_TOKEN = "token"
 CONF_NOTIFY_TARGETS = "notify_targets"
-CONF_NOTIFY_NEW_INVOICE = "notify_new_invoice"
 CONF_NOTIFY_CODE = "notify_code"
 CONF_DASHBOARD = "dashboard"
 
 SCAN_INTERVAL = timedelta(minutes=2)
-"""Assez court pour voir une demande de code arriver ; le service, lui, ne passe qu'une fois par jour."""
+"""Assez court pour voir une demande de code arriver. Ne lit que l'API du service : aucun site
+n'est contacté, le service décide seul quand passer chez chaque fournisseur."""
 
 EVENT_NEW_INVOICE = f"{DOMAIN}_new_invoice"
 EVENT_CODE_REQUESTED = f"{DOMAIN}_code_requested"

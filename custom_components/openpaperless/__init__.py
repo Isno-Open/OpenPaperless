@@ -19,7 +19,7 @@ from .dashboard import async_remove_dashboard, async_update_dashboard
 from .history import statistic_id
 from .view import DocumentView
 
-PLATFORMS = [Platform.SENSOR, Platform.BUTTON, Platform.TEXT, Platform.CALENDAR]
+PLATFORMS = [Platform.SENSOR, Platform.BUTTON, Platform.TEXT, Platform.CALENDAR, Platform.SWITCH]
 
 type OpenPaperlessConfigEntry = ConfigEntry[OpenPaperlessCoordinator]
 
