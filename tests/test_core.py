@@ -678,3 +678,32 @@ def test_browser_does_not_announce_itself_as_headless(tmp_path):
 
     asyncio.run(open_context(Recorder(), None))
     assert "Headless" not in seen["user_agent"] and "Chrome/" in seen["user_agent"]
+
+
+@pytest.mark.parametrize(
+    "label, trusted",
+    [
+        ("Faire confiance à cet appareil pendant 14 jours", True),
+        ("Faire confiance à cet équipement", True),
+        ("Se souvenir de moi", True),
+        ("Rester connecté", True),
+        ("J'accepte les conditions générales", False),
+        ("Recevoir les offres", False),
+    ],
+)
+def test_trust_device_labels(label, trusted):
+    from openpaperless.connector import TRUST_DEVICE
+
+    assert bool(TRUST_DEVICE.search(label)) == trusted
+
+
+def test_every_login_trusts_the_device():
+    """Règle commune : chaque connexion par formulaire coche la confiance si le site la propose."""
+    import inspect
+
+    from openpaperless.connectors.ovh import Ovh
+
+    for cls in CONNECTORS.values():
+        if cls is Ovh:  # API officielle : ni formulaire ni appareil
+            continue
+        assert "self.trust_device(" in inspect.getsource(cls.login), cls.id

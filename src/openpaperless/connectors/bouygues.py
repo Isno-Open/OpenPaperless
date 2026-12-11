@@ -53,6 +53,7 @@ class Bouygues(Connector):
         if frame is None:
             return  # session gardée encore valable : pas de formulaire, pas de code
         await self.shot(page, "connexion")
+        await self.trust_device(frame)
         await frame.fill("#picasso-username", self.creds["login"])
         await frame.fill("#picasso-password", self.creds["password"])
         await frame.locator("#picasso-password").press("Enter")
@@ -69,6 +70,7 @@ class Bouygues(Connector):
         await self.shot(page, "code")
         code = await self.code(PROMPT)
         frame = login_frame(page) or frame
+        await self.trust_device(frame)
         await frame.locator("input[type=tel]").first.click()
         await page.keyboard.type(code.strip(), delay=100)
         # Selon la version du site, le code part seul à la sixième case, ou par un bouton.
