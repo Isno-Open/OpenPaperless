@@ -6,8 +6,10 @@ from custom_components.openpaperless.const import ConnectorStatus, Flow
 from custom_components.openpaperless.dashboard import build_config
 from custom_components.openpaperless.model import (
     Document,
+    Expected,
     connector_status,
     month_expenses,
+    month_table,
     monthly_sums,
     new_documents,
     to_pay,
@@ -53,7 +55,7 @@ def test_every_provider_card_has_the_same_shape():
     keys = ("status", "last_amount", "last_date", "last_due", "total_12m", "last_run", "fetch", "code")
     entities = {(cid, k): f"sensor.{cid}_{k}" for cid in ("free", "eau-idf") for k in keys}
     config = build_config(entities, [("free", "Free"), ("eau-idf", "Eau")], [])
-    cards = config["views"][1]["cards"]
+    cards = next(v for v in config["views"] if v["path"] == "fournisseurs")["cards"]
     assert [c["title"] for c in cards] == ["Free", "Eau"]
     assert [len(c["entities"]) for c in cards] == [len(keys), len(keys)]
     assert {c["type"] for c in cards} == {"entities"}
@@ -80,3 +82,31 @@ def test_month_expenses_are_this_month_expenses_with_credits():
         doc("x", date(2026, 12, 4), None),  # montant inconnu
     ]
     assert [d.number for d in month_expenses(docs, today)] == ["e", "f"]
+
+
+def test_month_table_crosses_months_and_providers_and_forecasts_this_month():
+    today = date(2026, 12, 11)
+    docs = [
+        doc("f11", date(2026, 11, 2), 49.99),
+        doc("f12", date(2026, 12, 2), 49.99),
+        doc("c11", date(2026, 11, 8), 548.10, "citya"),
+        doc("e12", date(2026, 12, 1), -10.33, "engie"),
+        doc("e12b", date(2026, 12, 3), 4.0, "engie"),  # deux documents le même mois
+        doc("a11", date(2026, 11, 19), 283.19, "afedim", Flow.income),
+        doc("o10", date(2026, 10, 1), 19.43, "ovh"),
+    ]
+    expected = [
+        Expected("citya", date(2026, 12, 20), 548.10),  # attendue ce mois-ci, pas arrivée
+        Expected("free", date(2027, 1, 2), 49.99),  # le mois prochain : pas dans la prévision
+        Expected("ovh", date(2026, 12, 1), 19.43),
+        Expected("afedim", date(2026, 12, 19), 283.19),  # locatif : pas une dépense prévue
+    ]
+    providers, rows = month_table(docs, expected, today, 3)
+    assert providers == ["Citya", "Free", "Ovh", "Engie"]  # par total décroissant, prévisions comprises
+    dec, nov, octo = rows
+    assert (dec.label, nov.label, octo.label) == ("déc. 2026", "nov. 2026", "oct. 2026")
+    assert [d.number for d in dec.cells["Engie"]] == ["e12", "e12b"]
+    assert dec.expected == {"Citya": 548.10, "Ovh": 19.43}
+    assert (dec.expenses, dec.forecast) == (43.66, 611.19)
+    assert (nov.expenses, nov.rental, nov.expected) == (598.09, 283.19, {})
+    assert "Afedim" not in providers

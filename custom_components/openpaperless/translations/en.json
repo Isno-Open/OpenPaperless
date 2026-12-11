@@ -82,6 +82,9 @@
       },
       "next_check": {
         "name": "Next check"
+      },
+      "forecast_month": {
+        "name": "Forecast this month"
       }
     },
     "button": {

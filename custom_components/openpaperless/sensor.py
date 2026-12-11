@@ -16,7 +16,7 @@ from homeassistant.util import dt as dt_util
 from .const import CURRENCY, ConnectorStatus
 from .coordinator import OpenPaperlessCoordinator, Snapshot
 from .entity import SUMMARY_DEVICE, OpenPaperlessEntity
-from .model import Document, connector_status, latest, month_expenses, to_pay
+from .model import Document, Expected, MonthRow, connector_status, latest, month_expenses, month_table, to_pay
 from .view import pdf_link
 
 RECENT_DAYS = 365
@@ -44,6 +44,11 @@ def _last(snap: Snapshot, cid: str) -> Document | None:
 def _total_12m(snap: Snapshot, cid: str) -> float:
     since = dt_util.now().date() - timedelta(days=RECENT_DAYS)
     return round(sum(d.amount or 0 for d in snap.documents if d.connector == cid and d.issued > since), 2)
+
+
+def _table(snap: Snapshot) -> tuple[list[str], list[MonthRow]]:
+    expected = [e for cid, c in snap.connectors.items() if (e := Expected.from_api(cid, c.get("expected")))]
+    return month_table(snap.documents, expected, dt_util.now().date())
 
 
 def _last_run(snap: Snapshot, cid: str) -> datetime | None:
@@ -79,6 +84,7 @@ CONNECTOR_SENSORS = (
 
 SUMMARY_SENSORS = (
     SummarySensor(key="month_total", **_money(), value=lambda s: s.summary.get("month_total")),
+    SummarySensor(key="forecast_month", **_money(), value=lambda s: _table(s)[1][0].forecast),
     SummarySensor(key="due_30d", **_money(), value=lambda s: s.summary.get("due_30d")),
     SummarySensor(key="next_amount", **_money(), value=lambda s: s.summary.get("next_amount")),
     SummarySensor(
@@ -140,7 +146,7 @@ class OpenPaperlessSummarySensor(OpenPaperlessEntity, SensorEntity):
     entity_description: SummarySensor
     # Des listes de plusieurs dizaines de lignes : utiles à l'affichage, pas à l'historique
     # (l'enregistreur refuse de toute façon des attributs de plus de 16 Ko).
-    _unrecorded_attributes = frozenset({"a_venir", "ce_mois", "dernieres"})
+    _unrecorded_attributes = frozenset({"a_venir", "ce_mois", "dernieres", "tableau"})
 
     def __init__(self, coordinator: OpenPaperlessCoordinator, description: SummarySensor) -> None:
         super().__init__(coordinator, SUMMARY_DEVICE, description.key)
@@ -172,7 +178,26 @@ class OpenPaperlessSummarySensor(OpenPaperlessEntity, SensorEntity):
             key=lambda d: (d.issued, d.number),
             reverse=True,
         )
+        providers, rows = _table(snap)
+        table = {
+            "fournisseurs": providers,
+            "locatif": any(r.rental for r in rows),
+            "mois": [
+                {
+                    "libelle": r.label,
+                    "cellules": {
+                        p: [{"montant": d.amount, "pdf": row(d)["pdf"]} for d in docs] for p, docs in r.cells.items()
+                    },
+                    "prevu": r.expected,
+                    "total": r.expenses,
+                    "prevision": r.forecast if r.expected else None,
+                    "locatif": r.rental,
+                }
+                for r in rows
+            ],
+        }
         return {
+            "tableau": table,
             "a_venir": [row(d) for d in to_pay(snap.documents, today, UPCOMING_DAYS)],
             "ce_mois": [row(d) for d in month_expenses(snap.documents, today)],
             "dernieres": [row(d) for d in recent],
