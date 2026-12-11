@@ -350,3 +350,21 @@ def test_a_run_that_cannot_even_start_is_recorded_as_failed(tmp_path):
     run = service.state.last_run("ovh")
     assert run and not run["ok"] and "chromium" in run["message"]
     assert service.due_ids(datetime.now(UTC)) == []  # pas relancé au quart d'heure suivant
+
+
+def test_planned_visits_follow_the_user_time_zone(tmp_path, monkeypatch):
+    """TZ du conteneur : à Auckland, 9 h UTC est la nuit. Le passage doit tomber de jour là-bas."""
+    from datetime import UTC, date, datetime
+    from decimal import Decimal
+    from zoneinfo import ZoneInfo
+
+    from openpaperless.connector import Invoice
+    from openpaperless.planning import DAY_ENDS, DAY_STARTS
+
+    monkeypatch.setenv("TZ", "Pacific/Auckland")
+    service = make_service(tmp_path, None)
+    for m in range(1, 13):
+        service.state.remember("free", Invoice(f"F{m}", date(2026, m, 2), "u", Decimal(1)), m)
+    service.state.record_run("free", ok=True)
+    when = service.next_check("free", datetime.now(UTC)).astimezone(ZoneInfo("Pacific/Auckland")).time()
+    assert DAY_STARTS <= when < DAY_ENDS, when
