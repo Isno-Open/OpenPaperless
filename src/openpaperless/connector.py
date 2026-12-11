@@ -24,6 +24,13 @@ from playwright.async_api import Frame, Page
 from pypdf import PdfReader
 
 
+class Flow(StrEnum):
+    """Sens de l'argent pour l'utilisateur : ce qu'il paie, ou ce qu'il reçoit."""
+
+    expense = "dépense"
+    income = "revenu"
+
+
 class Category(StrEnum):
     """Catégorie d'un fournisseur, posée en étiquette dans Paperless."""
 
@@ -197,6 +204,13 @@ class Connector(ABC):
     category: ClassVar[Category]
     document_type: ClassVar[str] = "Facture"
     """Type de document dans Paperless : une facture par défaut, autre chose s'il le faut."""
+    flow: ClassVar[Flow] = Flow.expense
+    """Une facture se paie ; un compte rendu de gérance rapporte. Le tableau de bord les sépare."""
+    portal: ClassVar[str] = ""
+    """L'espace client du fournisseur, où l'utilisateur va voir lui-même (lien du tableau de bord)."""
+    reading: ClassVar[int] = 1
+    """Version de la lecture des PDF (`enrich`). À augmenter quand elle change : le service
+    relit alors depuis Paperless les documents déjà déposés et corrige leur montant."""
     credentials: ClassVar[tuple[str, ...]] = ("login", "password")
     """Ce que l'utilisateur saisit."""
     obtained: ClassVar[tuple[str, ...]] = ()

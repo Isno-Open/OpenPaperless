@@ -37,6 +37,15 @@ create table if not exists pending_permissions (
     number    text not null,
     primary key (connector, number)
 );
+create table if not exists foreign_documents (
+    connector text not null,
+    number    text not null,
+    primary key (connector, number)
+);
+create table if not exists readings (
+    connector text primary key,
+    version   integer not null
+);
 create table if not exists runs (
     connector text primary key,
     at        text not null,
@@ -67,7 +76,11 @@ class State:
         self.db.execute("insert or ignore into pending_permissions values (?, ?)", (connector, number))
         self.db.commit()
 
-    def remember(self, connector: str, invoice: Invoice, document_id: int | None) -> None:
+    def remember(self, connector: str, invoice: Invoice, document_id: int | None, foreign: bool = False) -> None:
+        """`foreign` : Paperless avait déjà ce document, venu d'ailleurs (import à la main, autre
+        collecteur). Il compte dans les chiffres, mais le service ne le corrige jamais."""
+        if foreign:
+            self.db.execute("insert or ignore into foreign_documents values (?, ?)", (connector, invoice.number))
         self.db.execute(
             "insert or replace into uploaded values (?, ?, ?, ?, ?, ?)",
             (
@@ -125,6 +138,57 @@ class State:
             "select number, issued, amount from uploaded where connector = ? and amount is not null", (connector,)
         )
         return {r[0]: (date.fromisoformat(r[1]), Decimal(r[2])) for r in rows}
+
+    def document_id(self, connector: str, number: str) -> int | None:
+        row = self.db.execute(
+            "select document_id from uploaded where connector = ? and number = ?", (connector, number)
+        ).fetchone()
+        return None if row is None else row[0]
+
+    def own_document_id(self, connector: str, number: str) -> int | None:
+        """L'id Paperless d'un document que ce service a créé : seuls ceux-là se corrigent."""
+        if self.foreign(connector, number):
+            return None
+        return self.document_id(connector, number)
+
+    def foreign(self, connector: str, number: str) -> bool:
+        row = self.db.execute(
+            "select 1 from foreign_documents where connector = ? and number = ?", (connector, number)
+        ).fetchone()
+        return row is not None
+
+    def correct_amount(self, connector: str, number: str, amount: Decimal) -> None:
+        self.db.execute(
+            "update uploaded set amount = ? where connector = ? and number = ?", (str(amount), connector, number)
+        )
+        self.db.commit()
+
+    def reading(self, connector: str) -> int:
+        """Version de lecture des PDF déjà déposés ; 1 pour ceux d'avant cette table."""
+        row = self.db.execute("select version from readings where connector = ?", (connector,)).fetchone()
+        return 1 if row is None else row[0]
+
+    def set_reading(self, connector: str, version: int) -> None:
+        self.db.execute("insert or replace into readings values (?, ?)", (connector, version))
+        self.db.commit()
+
+    def deposited(self, document_id: int) -> bool:
+        """Ce document Paperless a-t-il été déposé par ce service ? Seuls ceux-là se relaient."""
+        row = self.db.execute("select 1 from uploaded where document_id = ?", (document_id,)).fetchone()
+        return row is not None
+
+    def documents(self, connector: str) -> list[tuple[str, date, date | None, Decimal | None, int | None]]:
+        """(numéro, date, échéance, montant, id Paperless) de chaque document déposé : date exacte du PDF."""
+        rows = self.db.execute(
+            "select u.number, coalesce(d.issued, u.issued), d.due, u.amount, u.document_id"
+            " from uploaded u left join details d on d.connector = u.connector and d.number = u.number"
+            " where u.connector = ?",
+            (connector,),
+        )
+        return [
+            (n, date.fromisoformat(i), date.fromisoformat(d) if d else None, Decimal(a) if a else None, doc)
+            for n, i, d, a, doc in rows
+        ]
 
     def last_twelve_months_total(self, connector: str, today: datetime | None = None) -> Decimal:
         return twelve_months_total(self.amounts(connector).values(), (today or datetime.now(UTC)).date())

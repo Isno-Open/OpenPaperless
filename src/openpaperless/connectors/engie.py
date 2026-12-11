@@ -48,6 +48,9 @@ DOCUMENT_API = SITE + "/cel-ws/api/private/document/mobile/"
 PDF_NAME = "/facture.pdf"  # le site exige un nom de fichier au bout de l'adresse
 CREDIT_NOTE = "Avoir"
 NEGATIVE = "NEGATIVE"  # type Engie d'un document en faveur du client
+# La facture annuelle n'a pas de type : son sens est dans `statut`, et son montant vient sans
+# signe (« 10.33 » pour « Montant TTC en votre faveur = - 10,33 € », relevé le 2026-12-11).
+ANNUAL_REFUND = "NEGATIF"
 WAIT_MS = 45_000
 POLL_MS = 1_000
 
@@ -55,6 +58,7 @@ POLL_MS = 1_000
 class Engie(Connector):
     id = "engie"
     name = "Engie"
+    portal = INVOICES_URL
     category = Category.energy_water
 
     async def _refuse_cookies(self, page: Page) -> None:
@@ -133,6 +137,8 @@ def _invoice(url: str | None, issued: str | None, amount: str | None, kind: str 
     if number is None or day is None:
         return None
     value = None if amount is None else Decimal(amount)
+    if value is not None and kind == NEGATIVE:
+        value = -abs(value)  # en faveur du client, quel que soit le signe que le site donne
     invoice = Invoice(number=number, issued=day, url=url or "", amount=value, due=due)
     # Un document en faveur du client est un avoir, pas une facture.
     return replace(invoice, document_type=CREDIT_NOTE) if kind == NEGATIVE else invoice
@@ -146,7 +152,7 @@ def parse_situation(data: dict) -> list[Invoice]:
         annual.get("url"),
         annual.get("dateEmission"),
         annual.get("montant"),
-        None,
+        NEGATIVE if ANNUAL_REFUND in (annual.get("statut") or "") else None,
         due=parse_french_date(annual.get("dateEcheance") or ""),
     ):
         out[found.number] = found

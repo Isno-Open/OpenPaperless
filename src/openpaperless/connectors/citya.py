@@ -73,6 +73,7 @@ def parse_pdf(text: str) -> tuple[str | None, str | None]:
 class Citya(Connector):
     id = "citya"
     name = "Citya"
+    portal = LOGIN_URL
     category = Category.housing
     document_type = DEFAULT_TYPE
 

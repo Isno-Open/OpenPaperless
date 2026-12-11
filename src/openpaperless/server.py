@@ -18,6 +18,7 @@ import asyncio
 import hmac
 import logging
 from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from aiohttp import web
@@ -27,9 +28,14 @@ from .codes import CodeBroker
 from .connector import Classification, Connector
 from .connectors import CONNECTORS
 from .homeassistant import Status, state_payload
-from .runner import Publisher, Uploader, run_connector, screenshots_dir
+from .ledger import document_json, summary
+from .planning import expected, expected_amount, next_check
+from .runner import Publisher, Uploader, ledger_records, run_connector, safe_publish_summary, screenshots_dir
 from .state import State
 from .vault import Vault
+
+SCHEDULE_TICK = timedelta(minutes=15)
+"""Fréquence à laquelle le service regarde si un passage est dû ; aucun site n'est contacté."""
 
 log = logging.getLogger("openpaperless")
 
@@ -45,7 +51,9 @@ class Service:
         default_enabled: set[str],
         runner: Callable | None = None,
         screenshots: str | None = None,
+        paperless_public_url: str | None = None,
     ) -> None:
+        self.paperless_public_url = paperless_public_url
         self.data_dir = data_dir
         self.screenshots = screenshots
         self.state = state
@@ -68,6 +76,7 @@ class Service:
         return {
             "id": cls.id,
             "name": cls.name,
+            "portal": cls.portal,
             "category": cls.category.value,
             "credentials": list(cls.credentials),
             "configured": self.vault.configured(cls.id, cls.credentials),
@@ -76,6 +85,8 @@ class Service:
             "code_prompt": self.broker.pending(cls.id),
             "invoices": self.state.count(cls.id),
             "last_run": self.state.last_run(cls.id),
+            "next_check": self.next_check(cls.id).isoformat(),
+            "expected": self.expected(cls.id),
             "document_type": cls.document_type,
             "classification": self.vault.classification(cls.id).to_dict(),
         }
@@ -95,6 +106,18 @@ class Service:
             await self._runner(connector_id)
         finally:
             self.running.discard(connector_id)
+            self.publish_summary()
+
+    def summary(self, today: date | None = None) -> dict:
+        """`today` : la date de celui qui demande (Home Assistant a son fuseau), sinon celle en UTC."""
+        records = ledger_records(self.state, CONNECTORS.values())
+        out = summary(records, today or datetime.now(UTC).date(), self.paperless_public_url)
+        out["documents"] = [document_json(r, self.paperless_public_url) for r in records]
+        return out
+
+    def publish_summary(self) -> None:
+        """Le tableau de bord « Factures » de Home Assistant, recalculé depuis l'état."""
+        safe_publish_summary(self.publisher, self.state, CONNECTORS.values(), self.paperless_public_url)
 
     def build(self, connector_id: str) -> Connector:
         """Le connecteur avec ses identifiants, sa demande d'action et la garde de ses secrets."""
@@ -144,14 +167,43 @@ class Service:
             if self.vault.enabled(c.id, c.id in self.default_enabled) and self.vault.configured(c.id, c.credentials)
         ]
 
-    async def schedule(self, interval_hours: float) -> None:
-        """Un passage de chaque connecteur activé, puis attente ; un connecteur à la fois."""
+    def next_check(self, connector_id: str, now: datetime | None = None) -> datetime:
+        """Le prochain passage prévu, autour de la date attendue de la prochaine facture."""
+        run = self.state.last_run(connector_id)
+        issued = [d[1] for d in self.state.documents(connector_id)]
+        last = None if run is None else datetime.fromisoformat(run["at"])
+        return next_check(issued, last, bool(run and run["ok"]), now or datetime.now(UTC))
+
+    def expected(self, connector_id: str) -> dict | None:
+        """La prochaine facture attendue : date et montant habituel, pour prévoir le mois."""
+        docs = self.state.documents(connector_id)
+        day = expected([d[1] for d in docs])
+        if day is None:
+            return None
+        amount = expected_amount([(d[1], d[3]) for d in docs])
+        return {"date": day.isoformat(), "amount": None if amount is None else float(amount)}
+
+    def due_ids(self, now: datetime) -> list[str]:
+        """Les connecteurs activés dont le passage est dû."""
+        return [cid for cid in self.enabled_ids() if self.next_check(cid, now) <= now]
+
+    async def schedule(self) -> None:
+        """Passe chez chaque connecteur activé quand son passage est dû ; un connecteur à la fois."""
         while True:
-            for cid in self.enabled_ids():
-                if self.start(cid):
-                    while cid in self.running:
-                        await asyncio.sleep(1)
-            await asyncio.sleep(interval_hours * 3600)
+            await self.tick(datetime.now(UTC))
+            await asyncio.sleep(SCHEDULE_TICK.total_seconds())
+
+    async def tick(self, now: datetime) -> None:
+        """Un tour : les passages dus, l'un après l'autre, puis le résumé republié.
+
+        Le résumé dépend aussi de la date (mois en cours, échéances passées) : sans passage dû
+        pendant des semaines, Home Assistant par MQTT garderait le mois précédent.
+        """
+        for cid in self.due_ids(now):
+            if self.start(cid):
+                while cid in self.running:
+                    await asyncio.sleep(1)
+        self.publish_summary()
 
 
 def build_app(service: Service, token: str) -> web.Application:
@@ -170,6 +222,37 @@ def build_app(service: Service, token: str) -> web.Application:
 
     async def list_connectors(request: web.Request) -> web.Response:
         return web.json_response([service.describe(c) for c in CONNECTORS.values()])
+
+    async def get_summary(request: web.Request) -> web.Response:
+        """Le registre pour l'intégration Home Assistant : chiffres du jour, et TOUS les documents
+        (l'intégration en tire l'historique mensuel, le calendrier et les nouvelles factures).
+        `?today=AAAA-MM-JJ` : la date locale de Home Assistant, pour que le mois et les échéances
+        soient ceux de son tableau de bord."""
+        raw = request.query.get("today")
+        try:
+            today = date.fromisoformat(raw) if raw else None
+        except ValueError:
+            raise web.HTTPBadRequest(text="today : date AAAA-MM-JJ attendue") from None
+        return web.json_response(service.summary(today))
+
+    async def get_pdf(request: web.Request) -> web.Response:
+        """Le PDF d'un document DÉPOSÉ PAR CE SERVICE, pour l'ouvrir depuis Home Assistant.
+
+        Le jeton de Paperless reste ici ; tout autre document de Paperless est refusé (404), le
+        relais ne doit pas ouvrir toute la bibliothèque à qui détient le jeton du service.
+        """
+        try:
+            document_id = int(request.match_info["document_id"])
+        except ValueError as e:
+            raise web.HTTPNotFound(text="document inconnu") from e
+        if service.uploader is None or not service.state.deposited(document_id):
+            raise web.HTTPNotFound(text="document inconnu")
+        pdf = await service.uploader.download(document_id)
+        return web.Response(
+            body=pdf,
+            content_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="facture-{document_id}.pdf"'},
+        )
 
     async def put_credentials(request: web.Request) -> web.Response:
         cls = connector_or_404(request)
@@ -223,6 +306,8 @@ def build_app(service: Service, token: str) -> web.Application:
 
     app = web.Application(middlewares=[auth])
     app.router.add_get("/api/connectors", list_connectors)
+    app.router.add_get("/api/summary", get_summary)
+    app.router.add_get("/api/documents/{document_id}/pdf", get_pdf)
     app.router.add_put("/api/connectors/{id}/credentials", put_credentials)
     app.router.add_put("/api/connectors/{id}/enabled", put_enabled)
     app.router.add_put("/api/connectors/{id}/classification", put_classification)

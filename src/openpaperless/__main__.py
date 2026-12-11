@@ -25,12 +25,11 @@ from .connector import env_name
 from .connectors import CONNECTORS
 from .homeassistant import HomeAssistant
 from .paperless import Paperless
-from .runner import run_connector, screenshots_dir
+from .runner import run_connector, safe_publish_summary, screenshots_dir
 from .server import Service, build_app
 from .state import State
 from .vault import Vault, load_key
 
-DEFAULT_INTERVAL_HOURS = 24
 DEFAULT_MQTT_PORT = 1883
 DEFAULT_API_PORT = 8080
 
@@ -81,6 +80,7 @@ async def run_once(args: argparse.Namespace) -> int:
     if paperless:
         await paperless.close()
     if ha:
+        safe_publish_summary(ha, state, CONNECTORS.values(), env("PAPERLESS_PUBLIC_URL"))
         ha.close()
     return 1 if failures else 0
 
@@ -121,11 +121,14 @@ async def serve() -> int:
         home_assistant(),
         default_enabled,
         screenshots=env("SCREENSHOTS"),
+        # Adresse de Paperless vue du navigateur, pour les liens du tableau de bord (facultatif).
+        paperless_public_url=env("PAPERLESS_PUBLIC_URL"),
     )
+    service.publish_summary()  # Home Assistant a ses chiffres dès le démarrage
     runner = web.AppRunner(build_app(service, api_token))
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", int(env("API_PORT", str(DEFAULT_API_PORT)))).start()
-    await service.schedule(float(env("INTERVAL_HOURS", str(DEFAULT_INTERVAL_HOURS))))
+    await service.schedule()
     return 0
 
 
