@@ -12,14 +12,15 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 from playwright.async_api import Page
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from ..connector import Category, Connector, Invoice, LoginError, parse_amount
 
-LOGIN_URL = "https://connexion.leaudiledefrance.fr/s/login/"
-HOME = re.compile(r"/espace-particuliers/")
+SPACE_URL = "https://connexion.leaudiledefrance.fr/espace-particuliers/s/"
+HOME = re.compile(r"^/espace-particuliers/")
 TIMEOUT_MS = 30_000
 DOWNLOAD = "div.download[data-numfacture]"
 
@@ -49,15 +50,18 @@ class EauIdf(Connector):
     category = Category.energy_water
 
     async def login(self, page: Page) -> None:
-        await page.goto(LOGIN_URL, wait_until="networkidle")
-        if HOME.search(page.url):
-            return  # la session gardée du passage précédent est encore valable
+        # On vise l'espace client, pas la page de connexion : avec une session encore valable,
+        # celle-ci s'affiche VIDE, sans formulaire ni redirection (constaté le 2026-12-10 sur le
+        # service déployé). L'espace client, lui, s'ouvre, ou renvoie vers la connexion.
+        await page.goto(SPACE_URL, wait_until="networkidle")
+        if HOME.search(urlparse(page.url).path):
+            return  # session gardée encore valable
         await self.shot(page, "connexion")
         await page.fill("input[type=text]", self.creds["login"])
         await page.fill("input[type=password]", self.creds["password"])
         await page.keyboard.press("Enter")
         try:
-            await page.wait_for_url(HOME, timeout=TIMEOUT_MS)
+            await page.wait_for_url(lambda u: bool(HOME.search(urlparse(u).path)), timeout=TIMEOUT_MS)
         except PlaywrightTimeout as e:
             raise LoginError("eau-idf : identifiant ou mot de passe refusé") from e
         await page.wait_for_load_state("networkidle")
