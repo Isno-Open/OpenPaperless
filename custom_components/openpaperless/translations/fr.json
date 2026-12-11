@@ -1,0 +1,101 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "OpenPaperless",
+        "description": "Adresse du service OpenPaperless et son jeton (OPENPAPERLESS_API_TOKEN), les mêmes que pour la page Connecteurs de Paperless.",
+        "data": {
+          "url": "Adresse",
+          "token": "Jeton"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Service injoignable.",
+      "invalid_auth": "Jeton refusé."
+    },
+    "abort": {
+      "already_configured": "Ce service est déjà configuré."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Notifications et tableau de bord",
+        "data": {
+          "notify_new_invoice": "Notifier chaque nouvelle facture",
+          "notify_code": "Notifier quand un site demande un code",
+          "notify_targets": "Envoyer à (téléphones) ; vide = notification dans Home Assistant",
+          "dashboard": "Créer et tenir à jour le tableau de bord « Factures »"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "État",
+        "state": {
+          "ok": "À jour",
+          "error": "Erreur",
+          "code_needed": "Code demandé",
+          "running": "En cours",
+          "never": "Jamais lancé",
+          "disabled": "Désactivé",
+          "unconfigured": "À configurer"
+        }
+      },
+      "last_amount": {
+        "name": "Dernière facture"
+      },
+      "last_date": {
+        "name": "Date de la dernière facture"
+      },
+      "last_due": {
+        "name": "Échéance"
+      },
+      "total_12m": {
+        "name": "Total sur 12 mois"
+      },
+      "documents": {
+        "name": "Documents"
+      },
+      "last_run": {
+        "name": "Dernière récupération"
+      },
+      "month_total": {
+        "name": "Dépenses du mois"
+      },
+      "due_30d": {
+        "name": "À payer sous 30 jours"
+      },
+      "next_amount": {
+        "name": "Prochain prélèvement"
+      },
+      "next_date": {
+        "name": "Date du prochain prélèvement"
+      },
+      "next_provider": {
+        "name": "Fournisseur du prochain prélèvement"
+      },
+      "income_month": {
+        "name": "Revenus du mois"
+      }
+    },
+    "button": {
+      "fetch": {
+        "name": "Récupérer"
+      }
+    },
+    "text": {
+      "code": {
+        "name": "Code de sécurité"
+      }
+    },
+    "calendar": {
+      "calendar": {
+        "name": "Échéances"
+      }
+    }
+  }
+}

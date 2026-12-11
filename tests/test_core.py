@@ -905,3 +905,12 @@ def test_afedim_is_income():
     from openpaperless.connectors.afedim import Afedim
 
     assert Afedim.flow == Flow.income and Free.flow == Flow.expense
+
+
+def test_connector_ids_have_no_underscore():
+    """L'intégration Home Assistant retrouve l'appareil d'une entité en coupant son identifiant
+    unique au premier « _ » : un identifiant de connecteur n'en contient donc jamais."""
+    import re
+
+    for cid in CONNECTORS:
+        assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", cid), cid

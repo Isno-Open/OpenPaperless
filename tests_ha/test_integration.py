@@ -1,0 +1,154 @@
+"""L'intégration de bout en bout, contre un faux service OpenPaperless."""
+
+from homeassistant.components.lovelace.const import LOVELACE_DATA
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.openpaperless.const import (
+    CONF_NOTIFY_NEW_INVOICE,
+    CONF_TOKEN,
+    CONF_URL,
+    DASHBOARD_URL,
+    DOMAIN,
+    EVENT_NEW_INVOICE,
+)
+
+URL = "http://op:8080"
+
+CONNECTORS = [
+    {
+        "id": "free",
+        "name": "Free",
+        "category": "Abonnements",
+        "configured": True,
+        "enabled": True,
+        "running": False,
+        "invoices": 2,
+        "code_prompt": None,
+        "last_run": {"at": "2026-12-11T10:00:00+00:00", "ok": True, "message": ""},
+    },
+    {
+        "id": "bouygues",
+        "name": "Bouygues Telecom",
+        "category": "Abonnements",
+        "configured": True,
+        "enabled": True,
+        "running": True,
+        "invoices": 0,
+        "code_prompt": "Code Bouygues Telecom reçu par SMS :",
+        "last_run": None,
+    },
+]
+
+
+def document(number, issued, amount, due=None, doc_id=None):
+    return {
+        "connector": "free",
+        "provider": "Free",
+        "flow": "expense",
+        "number": number,
+        "issued": issued,
+        "due": due,
+        "amount": amount,
+        "document_id": doc_id,
+        "link": None,
+    }
+
+
+def summary(documents):
+    return {
+        "month_total": 49.99,
+        "due_30d": 49.99,
+        "next_amount": 49.99,
+        "next_date": "2099-12-15",
+        "next_provider": "Free",
+        "total_12m": 599.88,
+        "income_month": 0.0,
+        "attributes": {"mois": [{"mois": "2026-12", "depenses": 49.99, "revenus": 0.0, "par_fournisseur": {}}]},
+        "documents": documents,
+    }
+
+
+def mock_service(aioclient_mock, documents):
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{URL}/api/connectors", json=CONNECTORS)
+    aioclient_mock.get(f"{URL}/api/summary", json=summary(documents))
+    aioclient_mock.get(f"{URL}/api/documents/7/pdf", content=b"%PDF-1.7 facture")
+
+
+async def setup(hass: HomeAssistant, aioclient_mock, documents, options=None) -> MockConfigEntry:
+    assert await async_setup_component(hass, "http", {})
+    assert await async_setup_component(hass, "lovelace", {})
+    mock_service(aioclient_mock, documents)
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_URL: URL, CONF_TOKEN: "t"}, options=options or {})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+def entity(hass, device, key, domain="sensor"):
+    from homeassistant.helpers import entity_registry as er
+
+    registry = er.async_get(hass)
+    for e in registry.entities.values():
+        if e.platform == DOMAIN and e.unique_id.endswith(f"_{device}_{key}") and e.domain == domain:
+            return e.entity_id
+    raise AssertionError(f"pas d'entité {device} {key}")
+
+
+async def test_sensors_calendar_and_dashboard(hass, aioclient_mock, recorder_mock):
+    docs = [document("F1", "2026-11-02", 49.99, "2026-11-04"), document("F2", "2099-12-02", 49.99, "2099-12-15", 7)]
+    entry = await setup(hass, aioclient_mock, docs)
+
+    assert hass.states.get(entity(hass, "free", "last_amount")).state == "49.99"
+    assert hass.states.get(entity(hass, "free", "last_due")).state == "2099-12-15"
+    assert hass.states.get(entity(hass, "free", "status")).state == "ok"
+    assert hass.states.get(entity(hass, "bouygues", "status")).state == "code_needed"
+    assert hass.states.get(entity(hass, "factures", "month_total")).state == "49.99"
+    # Le champ du code n'est saisissable que si le connecteur en attend un.
+    assert hass.states.get(entity(hass, "free", "code", "text")).state == "unavailable"
+    assert hass.states.get(entity(hass, "bouygues", "code", "text")).state != "unavailable"
+
+    lists = hass.states.get(entity(hass, "factures", "month_total")).attributes
+    assert [r["numero"] for r in lists["dernieres"]][:1] == ["F2"]
+    assert "authSig=" in lists["dernieres"][0]["pdf"]
+
+    cal = hass.states.get(entity(hass, "factures", "calendar", "calendar"))
+    assert cal.attributes["message"] == "Free 49,99 €"
+
+    dashboard = hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL]
+    config = await dashboard.async_load(False)
+    assert [v["path"] for v in config["views"]] == ["vue", "fournisseurs"]
+    assert [c["title"] for c in config["views"][1]["cards"]] == ["Free", "Bouygues Telecom"]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert DASHBOARD_URL not in hass.data[LOVELACE_DATA].dashboards
+
+
+async def test_new_invoice_event_and_notification(hass, aioclient_mock, recorder_mock):
+    entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)], {CONF_NOTIFY_NEW_INVOICE: True})
+    events = []
+    hass.bus.async_listen(EVENT_NEW_INVOICE, events.append)
+
+    # Premier relevé fait : rien d'annoncé. Une facture arrive au relevé suivant.
+    mock_service(aioclient_mock, [document("F1", "2026-11-02", 49.99), document("F2", "2026-12-02", 20.98, "2026-12-09")])
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert [e.data["number"] for e in events] == ["F2"]
+    notes = hass.states.async_all("persistent_notification")
+    from homeassistant.components.persistent_notification import _async_get_or_create_notifications
+
+    messages = [n["message"] for n in _async_get_or_create_notifications(hass).values()]
+    assert any("Free : 20,98 €, échéance le 09/12/2026" in m for m in messages), (notes, messages)
+
+
+async def test_pdf_view_needs_auth(hass, aioclient_mock, hass_client, hass_client_no_auth, recorder_mock):
+    docs = [document("F2", "2099-12-02", 49.99, "2099-12-15", 7)]
+    entry = await setup(hass, aioclient_mock, docs)
+    path = f"/api/openpaperless/{entry.entry_id}/document/7"
+    assert (await (await hass_client_no_auth()).get(path)).status == 401
+    r = await (await hass_client()).get(path)
+    assert r.status == 200 and await r.read() == b"%PDF-1.7 facture"
