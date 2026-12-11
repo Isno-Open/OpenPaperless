@@ -15,7 +15,8 @@
       "invalid_auth": "Jeton refusé."
     },
     "abort": {
-      "already_configured": "Ce service est déjà configuré."
+      "already_configured": "Ce service est déjà configuré.",
+      "single_instance_allowed": "OpenPaperless est déjà configuré : un seul service par Home Assistant."
     }
   },
   "options": {

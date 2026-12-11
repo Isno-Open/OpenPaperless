@@ -1,0 +1,75 @@
+# OpenPaperless de A à Z : Paperless-ngx (avec la page Connecteurs), sa base, son courtier,
+# et le service OpenPaperless. Mode d'emploi pas à pas : docs/installation.md.
+#
+# Tous les réglages sont dans le fichier .env, à côté (modèle : .env.example).
+services:
+  broker:
+    image: docker.io/library/redis:8
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+
+  db:
+    image: docker.io/library/postgres:18
+    restart: unless-stopped
+    volumes:
+      - pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à régler dans .env}
+
+  # Paperless-ngx, avec la page Connecteurs : même image que l'officielle, plus cette page.
+  webserver:
+    image: ghcr.io/isno-open/paperless-ngx:latest
+    restart: unless-stopped
+    depends_on:
+      - db
+      - broker
+    ports:
+      - "8000:8000"
+    volumes:
+      - data:/usr/src/paperless/data
+      - media:/usr/src/paperless/media
+      - ./export:/usr/src/paperless/export
+      - ./consume:/usr/src/paperless/consume
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBPASS: ${POSTGRES_PASSWORD}
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY:?à régler dans .env}
+      PAPERLESS_URL: ${PAPERLESS_URL:?à régler dans .env}
+      # Le nom interne « webserver » : OpenPaperless dépose par lui (sinon 400 Bad Request).
+      PAPERLESS_ALLOWED_HOSTS: ${PAPERLESS_HOST:?à régler dans .env},webserver,localhost
+      PAPERLESS_TIME_ZONE: ${TZ:-Europe/Paris}
+      PAPERLESS_OCR_LANGUAGE: ${PAPERLESS_OCR_LANGUAGE:-fra}
+      PAPERLESS_ADMIN_USER: ${PAPERLESS_ADMIN_USER:?à régler dans .env}
+      PAPERLESS_ADMIN_PASSWORD: ${PAPERLESS_ADMIN_PASSWORD:?à régler dans .env}
+      # La page Connecteurs parle au service avec ce jeton.
+      OPENPAPERLESS_URL: http://openpaperless:8080
+      OPENPAPERLESS_API_TOKEN: ${OPENPAPERLESS_API_TOKEN:?à régler dans .env}
+
+  openpaperless:
+    image: ghcr.io/isno-open/openpaperless:latest
+    restart: unless-stopped
+    depends_on:
+      - webserver
+    ports:
+      - "8080:8080" # pour l'intégration Home Assistant (jeton obligatoire)
+    volumes:
+      - opdata:/data
+    environment:
+      PAPERLESS_URL: http://webserver:8000
+      # Vide au premier démarrage : il se crée une fois Paperless lancé (étape 3 du guide).
+      PAPERLESS_TOKEN: ${PAPERLESS_TOKEN:-}
+      OPENPAPERLESS_API_TOKEN: ${OPENPAPERLESS_API_TOKEN}
+      # Liens « ouvrir dans Paperless » du tableau de bord de Home Assistant.
+      OPENPAPERLESS_PAPERLESS_PUBLIC_URL: ${PAPERLESS_URL}
+      TZ: ${TZ:-Europe/Paris}
+
+volumes:
+  data:
+  media:
+  pgdata:
+  redisdata:
+  opdata:
