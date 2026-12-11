@@ -75,7 +75,9 @@ class Paperless:
     async def upload(self, connector: Connector, invoice: Invoice, pdf: bytes) -> Uploaded:
         c = connector.classification
         correspondent = c.correspondent or await self._ensure("correspondents", connector.name)
-        doc_type = c.document_type or await self._ensure("document_types", connector.document_type)
+        doc_type = c.document_type or await self._ensure(
+            "document_types", invoice.document_type or connector.document_type
+        )
         tags = list(c.tags) if c.tags is not None else [await self._ensure("tags", connector.category.value)]
         fields: dict[str, str] = {
             str(

@@ -40,6 +40,8 @@ class Invoice:
     url: str
     amount: Decimal | None = None
     due: date | None = None
+    document_type: str | None = None
+    """Type propre à ce document quand un connecteur en sert plusieurs ; sinon celui du connecteur."""
 
 
 @dataclass(frozen=True)
