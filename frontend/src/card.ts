@@ -311,7 +311,7 @@ export class OpenPaperlessCard extends LitElement {
           </thead>
           <tbody>
             ${t.fournisseurs.map(
-              (p) => html`<tr>
+              (p) => html`<tr class="provider" style="--c:${this.color(p, t)}">
                 <th class="sticky">${this.provider(p, d)}</th>
                 ${t.mois.map((m) => html`<td class="num">${this.cell(m.cellules[p], m.prevu[p])}</td>`)}
               </tr>`,
@@ -508,6 +508,30 @@ export class OpenPaperlessCard extends LitElement {
       background: var(--card-background-color, var(--ha-card-background));
       z-index: 1;
       color: var(--primary-text-color);
+    }
+    /* Une ligne, un fournisseur : ses montants dans sa couleur (assombrie pour rester lisible),
+       le fond légèrement teinté, colonne figée comprise. */
+    .cross .provider td,
+    .cross .provider th {
+      background-color: var(--card-background-color, var(--ha-card-background));
+      background-image: linear-gradient(
+        color-mix(in srgb, var(--c) 9%, transparent),
+        color-mix(in srgb, var(--c) 9%, transparent)
+      );
+    }
+    .cross .provider td,
+    .cross .provider td a {
+      color: color-mix(in srgb, var(--c) 70%, var(--primary-text-color));
+    }
+    .cross .provider .expected {
+      color: color-mix(in srgb, var(--c) 45%, var(--secondary-text-color));
+    }
+    .cross .provider th a {
+      color: var(--primary-text-color);
+    }
+    .cross tbody tr + tr td,
+    .cross tbody tr + tr th {
+      border-top: 2px solid var(--card-background-color, var(--ha-card-background));
     }
     .cross tfoot th,
     .cross tfoot td {
