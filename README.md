@@ -64,9 +64,12 @@ appareil par la découverte automatique (dernière facture, échéance, total su
 [docs/installation.md](docs/installation.md), avec un `docker-compose.yml` complet dans
 [deploy/](deploy/).
 
-En bref, à côté d'un Paperless-ngx existant, dans son `docker-compose.yml` :
+En bref, à côté d'un Paperless-ngx existant (la page Connecteurs demande en plus l'image
+`ghcr.io/isno-open/paperless-ngx` et `OPENPAPERLESS_URL` côté Paperless : voir le guide),
+dans son `docker-compose.yml` :
 
 ```yaml
+services:
   openpaperless:
     image: ghcr.io/isno-open/openpaperless:latest
     restart: unless-stopped
@@ -75,6 +78,9 @@ En bref, à côté d'un Paperless-ngx existant, dans son `docker-compose.yml` :
       - "8080:8080"    # pour l'intégration Home Assistant (jeton obligatoire)
     volumes:
       - openpaperless:/data
+
+volumes:
+  openpaperless:
 ```
 
 Et le fichier `openpaperless.env` :
@@ -107,8 +113,9 @@ pour passer tout de suite.
       PAPERLESS_ALLOWED_HOSTS: paperless.example.lan,webserver,localhost
 ```
 
-Les identifiants d'un connecteur se nomment `<CONNECTEUR>_<CLÉ>`. Ils restent dans ce
-fichier, sur votre machine.
+Les identifiants saisis dans la page Connecteurs sont gardés chiffrés par le service. Ceux
+de ce fichier, nommés `<CONNECTEUR>_<CLÉ>`, servent surtout aux essais en ligne de
+commande ci-dessous.
 
 ### Essayer avant de déposer
 
@@ -117,7 +124,10 @@ docker compose run --rm openpaperless --dry-run
 ```
 
 liste les factures que chaque connecteur trouve, sans rien déposer.
-`--once --limit 3` dépose les trois plus anciennes, pour vérifier le rangement.
+`--once --limit 3` dépose les trois plus anciennes, pour vérifier le rangement. En ligne de
+commande, les connecteurs viennent de `OPENPAPERLESS_CONNECTORS` et leurs identifiants des
+variables `<CONNECTEUR>_<CLÉ>` (pas du coffre de la page Connecteurs), et personne ne peut
+saisir de code de sécurité.
 
 ## Ajouter un fournisseur
 

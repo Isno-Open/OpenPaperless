@@ -293,11 +293,13 @@ async def test_api_pdf_only_for_documents_this_service_deposited(aiohttp_client,
     assert (await client.get("/api/documents/abc/pdf", headers=auth)).status == 404
 
 
-def test_only_connectors_due_are_run(tmp_path):
+def test_only_connectors_due_are_run(tmp_path, monkeypatch):
+    monkeypatch.setenv("TZ", "UTC")  # l'heure de la machine ne doit rien changer
     from datetime import UTC, date, datetime, timedelta
     from decimal import Decimal
 
     from openpaperless.connector import Invoice
+    from openpaperless.planning import daytime
 
     ran = []
 
@@ -311,7 +313,7 @@ def test_only_connectors_due_are_run(tmp_path):
     for m in range(1, 13):  # Free : une facture le 2 de chaque mois, la dernière vue hier
         service.state.remember("free", Invoice(f"F{m}", date(2026, m, 2), "u", Decimal(1)), m)
     service.state.record_run("free", ok=True)
-    now = datetime.now(UTC)
+    now = daytime(datetime.now(UTC), UTC)  # les passages automatiques n'ont lieu que de jour
     assert service.due_ids(now) == ["ovh"]  # jamais passé chez OVH ; Free vient de passer
     assert "free" in service.due_ids(now + timedelta(days=32))  # un mois de silence au plus
     published = []
@@ -331,3 +333,59 @@ def test_only_connectors_due_are_run(tmp_path):
     assert described["expected"] == {"date": "2027-01-02", "amount": 1.0}
     assert described["portal"] == CONNECTORS["free"].portal
     assert service.expected("ovh") is None
+    assert described["next_check"] is not None
+    assert service.describe(CONNECTORS["ovh"])["next_check"] is None  # désactivé : aucun passage prévu
+    assert service.describe(CONNECTORS["engie"])["next_check"] is None  # sans identifiants : non plus
+
+
+def test_a_run_that_cannot_even_start_is_recorded_as_failed(tmp_path, monkeypatch):
+    """Navigateur qui ne démarre pas, coffre illisible : l'échec se voit, et la reprise attend demain."""
+    from datetime import UTC, datetime
+
+    async def runner(cid):
+        raise RuntimeError("chromium : exécutable introuvable")
+
+    service = make_service(tmp_path, runner)
+    service.vault.set_credentials("ovh", {k: "x" for k in CONNECTORS["ovh"].credentials})
+    service.vault.set_enabled("ovh", True)
+    from openpaperless.planning import daytime
+
+    monkeypatch.setenv("TZ", "UTC")
+    now = daytime(datetime.now(UTC), UTC)
+    asyncio.run(service.tick(now))
+    run = service.state.last_run("ovh")
+    assert run and not run["ok"] and "chromium" in run["message"]
+    assert service.due_ids(now) == []  # pas relancé au quart d'heure suivant
+
+
+def test_planned_visits_follow_the_user_time_zone(tmp_path, monkeypatch):
+    """TZ du conteneur : à Auckland, 9 h UTC est la nuit. Le passage doit tomber de jour là-bas."""
+    from datetime import UTC, date, datetime
+    from decimal import Decimal
+    from zoneinfo import ZoneInfo
+
+    from openpaperless.connector import Invoice
+    from openpaperless.planning import DAY_ENDS, DAY_STARTS
+
+    monkeypatch.setenv("TZ", "Pacific/Auckland")
+    service = make_service(tmp_path, None)
+    for m in range(1, 13):
+        service.state.remember("free", Invoice(f"F{m}", date(2026, m, 2), "u", Decimal(1)), m)
+    service.state.record_run("free", ok=True)
+    when = service.next_check("free", datetime.now(UTC)).astimezone(ZoneInfo("Pacific/Auckland")).time()
+    assert DAY_STARTS <= when < DAY_ENDS, when
+
+
+def test_no_automatic_visit_at_night_even_when_overdue(tmp_path, monkeypatch):
+    """Service redémarré à 23 h avec un passage en retard : il attend le matin."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    monkeypatch.setenv("TZ", "Europe/Paris")
+    service = make_service(tmp_path, None)
+    service.vault.set_credentials("ovh", {k: "x" for k in CONNECTORS["ovh"].credentials})
+    service.vault.set_enabled("ovh", True)  # jamais passé : dû tout de suite
+    paris = ZoneInfo("Europe/Paris")
+    assert service.due_ids(datetime(2026, 12, 3, 23, 0, tzinfo=paris)) == []
+    assert service.due_ids(datetime(2026, 12, 4, 3, 0, tzinfo=paris)) == []
+    assert service.due_ids(datetime(2026, 12, 4, 9, 0, tzinfo=paris)) == ["ovh"]

@@ -27,7 +27,7 @@ services:
       - db
       - broker
     ports:
-      - "8000:8000"
+      - "${PAPERLESS_PORT:-8000}:8000"
     volumes:
       - data:/usr/src/paperless/data
       - media:/usr/src/paperless/media
@@ -55,7 +55,7 @@ services:
     depends_on:
       - webserver
     ports:
-      - "8080:8080" # pour l'intégration Home Assistant (jeton obligatoire)
+      - "${OPENPAPERLESS_PORT:-8080}:8080" # pour l'intégration Home Assistant (jeton obligatoire)
     volumes:
       - opdata:/data
     environment:

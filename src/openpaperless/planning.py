@@ -11,10 +11,12 @@ Fonctions pures, sans horloge : `now` est toujours passé.
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+import os
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
 from itertools import pairwise
 from statistics import median
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 MIN_GAP = timedelta(days=7)
 """Deux documents plus proches (une facture et son avoir) ne disent rien du rythme."""
@@ -29,6 +31,9 @@ LATE_RETRY = timedelta(days=7)
 """Document en retard d'une demi-période : le fournisseur a peut-être changé, une fois par semaine."""
 MAX_SILENCE = timedelta(days=31)
 """Au moins un passage par mois : avoirs et documents hors rythme finissent par être vus."""
+DAY_STARTS = time(9)
+DAY_ENDS = time(21)
+"""Heures locales des passages : un code de sécurité se demande quand quelqu'un peut le lire."""
 
 
 def period(issued: list[date]) -> timedelta | None:
@@ -54,19 +59,50 @@ def expected_amount(amounts: list[tuple[date, Decimal | None]]) -> Decimal | Non
     return median(recent) if recent else None
 
 
-def next_check(issued: list[date], last_run: datetime | None, last_ok: bool, now: datetime) -> datetime:
-    """Le prochain passage d'un connecteur. `now` et `last_run` sont des dates avec fuseau."""
+def local_zone() -> tzinfo:
+    """Le fuseau de l'utilisateur : TZ du conteneur (le compose le règle), sinon UTC."""
+    name = os.environ.get("TZ")
+    try:
+        return ZoneInfo(name) if name else UTC
+    except (ZoneInfoNotFoundError, ValueError):
+        return UTC
+
+
+def today() -> date:
+    """La date du jour chez l'utilisateur : le mois et les échéances sont les siens, pas ceux de l'UTC."""
+    return datetime.now(local_zone()).date()
+
+
+def is_daytime(at: datetime, tz: tzinfo) -> bool:
+    """`at` tombe-t-il de jour, à l'heure locale `tz` ?"""
+    return DAY_STARTS <= at.astimezone(tz).time() < DAY_ENDS
+
+
+def daytime(at: datetime, tz: tzinfo) -> datetime:
+    """`at`, ou le début de la journée suivante (heure locale `tz`) s'il tombe la nuit."""
+    local = at.astimezone(tz)
+    if local.time() < DAY_STARTS:
+        return datetime.combine(local.date(), DAY_STARTS, tzinfo=tz)
+    if local.time() >= DAY_ENDS:
+        return datetime.combine(local.date() + timedelta(days=1), DAY_STARTS, tzinfo=tz)
+    return at
+
+
+def next_check(issued: list[date], last_run: datetime | None, last_ok: bool, now: datetime, tz: tzinfo) -> datetime:
+    """Le prochain passage d'un connecteur, toujours de jour à l'heure locale `tz` : un passage
+    peut demander un code, et une demande faite la nuit expire sans réponse. `now` et
+    `last_run` sont des dates avec fuseau."""
     if last_run is None:
         return now
     if not last_ok:
-        return last_run + RETRY
+        return daytime(last_run + RETRY, tz)
     p, due = period(issued), expected(issued)
     if p is None or due is None:
-        return last_run + RETRY
+        return daytime(last_run + RETRY, tz)
     margin = max(MARGIN_MIN, p * MARGIN_SHARE)
-    opens = datetime.combine(due - margin, time(), tzinfo=now.tzinfo)
+    opens = datetime.combine(due - margin, DAY_STARTS, tzinfo=tz)
     safety = last_run + MAX_SILENCE
     if last_run < opens:
-        return min(opens, safety)
-    late = now.date() > due + p / 2
-    return min(last_run + (LATE_RETRY if late else RETRY), safety)
+        return daytime(min(opens, safety), tz)
+    late = now.astimezone(tz).date() > due + p / 2
+    return daytime(min(last_run + (LATE_RETRY if late else RETRY), safety), tz)
