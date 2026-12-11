@@ -14,6 +14,8 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 
+from .connector import env_name
+
 SCHEMA = """
 create table if not exists credentials (
     connector text not null,
@@ -67,7 +69,7 @@ class Vault:
             if k in rows:
                 out[k] = self.fernet.decrypt(rows[k]).decode()
             else:
-                out[k] = os.environ.get(f"{connector.upper()}_{k.upper()}", "")
+                out[k] = os.environ.get(env_name(connector, k), "")
         return out
 
     def configured(self, connector: str, keys: tuple[str, ...]) -> bool:
