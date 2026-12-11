@@ -5,20 +5,22 @@ Va chercher vos factures dans les espaces clients de vos fournisseurs, les range
 
 La plupart des fournisseurs n'envoient plus la facture par courriel : ils préviennent
 qu'elle est « disponible dans votre espace client ». OpenPaperless se connecte à votre
-place, une fois par jour, télécharge les nouvelles factures et les dépose dans Paperless
-avec le fournisseur, la date, le montant et le numéro déjà renseignés.
+place, autour de la date où chaque facture est attendue, télécharge les nouvelles factures
+et les dépose dans Paperless avec le fournisseur, la date, le montant et le numéro déjà
+renseignés. Dans Home Assistant, un panneau « Factures » montre le mois en cours, ce qui
+reste à payer, la prévision du mois et l'historique, PDF compris.
 
 ## Connecteurs
 
 | Connecteur | Catégorie | État | Historique récupéré | Documentation |
 |---|---|---|---|---|
 | Free (Freebox) | Abonnements | validé | depuis juillet 2020 | [free.md](docs/connectors/free.md) |
-| OVHcloud (API) | Abonnements | validé | depuis octobre 2020 | [ovh.md](docs/connectors/ovh.md) |
-| L'Eau d'Île-de-France | Énergie et eau | inventaire validé | 2 factures annuelles | [eau-idf.md](docs/connectors/eau-idf.md) |
-| Afedim (propriétaire) | Logement | inventaire validé | comptes rendus de gérance, 2 ans | [afedim.md](docs/connectors/afedim.md) |
-| Citya (copropriétaire) | Logement | inventaire validé | appels de fonds depuis 2023 | [citya.md](docs/connectors/citya.md) |
-| Bouygues Telecom | Abonnements | inventaire validé (code SMS) | factures mensuelles depuis 2023 | [bouygues.md](docs/connectors/bouygues.md) |
-| Engie | Énergie et eau | inventaire validé (code par courriel) | factures et avoirs depuis 2022 | [engie.md](docs/connectors/engie.md) |
+| OVHcloud (API) | Abonnements | validé (lien à valider) | depuis octobre 2020 | [ovh.md](docs/connectors/ovh.md) |
+| L'Eau d'Île-de-France | Énergie et eau | validé | factures annuelles | [eau-idf.md](docs/connectors/eau-idf.md) |
+| Afedim (propriétaire) | Logement | validé | comptes rendus de gérance, 2 ans | [afedim.md](docs/connectors/afedim.md) |
+| Citya (copropriétaire) | Logement | validé (code par courriel) | appels de fonds depuis 2023 | [citya.md](docs/connectors/citya.md) |
+| Bouygues Telecom | Abonnements | validé (code SMS) | factures mensuelles depuis 2023 | [bouygues.md](docs/connectors/bouygues.md) |
+| Engie | Énergie et eau | validé (code par courriel) | factures et avoirs depuis 2022 | [engie.md](docs/connectors/engie.md) |
 
 **Validé** veut dire : éprouvé de bout en bout sur un vrai compte, de la connexion au
 document rangé dans Paperless. Un connecteur imite un navigateur sur le site du
@@ -44,16 +46,17 @@ dans une petite base locale, et Paperless refuse de toute façon un PDF en doubl
 
 ## Home Assistant
 
-Si un broker MQTT est configuré, chaque fournisseur devient un appareil dans Home
-Assistant, par la découverte automatique, sans rien installer :
+L'**intégration** livrée dans ce dépôt (HACS) ajoute un panneau « Factures » : dépenses et
+prévision du mois, ce qui reste à payer, barres par fournisseur, tableau croisé mois par
+mois, une page par mois, chaque PDF à un clic, un calendrier des échéances, et des
+notifications par fournisseur (nouvelle facture, code demandé), vers le téléphone de son
+choix. Détail et captures : [docs/home-assistant.md](docs/home-assistant.md).
 
-| Capteur | Exemple |
-|---|---|
-| Dernière facture | 49,99 € |
-| Date de la dernière facture | 2026-12-01 |
-| Échéance | 2026-12-15 |
-| Total sur 12 mois | 599,88 € |
-| État du connecteur | ok, erreur, code demandé |
+![Le panneau Factures, montants floutés](docs/img/ha-03-vue-ensemble.webp)
+
+Sans l'intégration, un broker MQTT suffit pour un minimum : chaque fournisseur devient un
+appareil par la découverte automatique (dernière facture, échéance, total sur 12 mois,
+état du connecteur).
 
 ## Installation
 
@@ -64,6 +67,8 @@ Assistant, par la découverte automatique, sans rien installer :
     image: ghcr.io/isno-open/openpaperless:latest
     restart: unless-stopped
     env_file: openpaperless.env
+    ports:
+      - "8080:8080"    # pour l'intégration Home Assistant (jeton obligatoire)
     volumes:
       - openpaperless:/data
 ```
@@ -77,7 +82,7 @@ OPENPAPERLESS_API_TOKEN=...    # obligatoire : partagé avec Paperless (page Con
 OPENPAPERLESS_CONNECTORS=free  # liste séparée par des virgules
 FREE_LOGIN=fbx...
 FREE_PASSWORD=...
-# Facultatif : Home Assistant
+# Facultatif : Home Assistant par MQTT seul (inutile avec l'intégration)
 MQTT_HOST=192.168.1.10
 MQTT_USER=...
 MQTT_PASSWORD=...
