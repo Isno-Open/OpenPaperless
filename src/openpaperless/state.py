@@ -32,6 +32,11 @@ create table if not exists details (
     due       text,
     primary key (connector, number)
 );
+create table if not exists pending_permissions (
+    connector text not null,
+    number    text not null,
+    primary key (connector, number)
+);
 create table if not exists runs (
     connector text primary key,
     at        text not null,
@@ -51,6 +56,17 @@ class State:
         rows = self.db.execute("select number from uploaded where connector = ?", (connector,))
         return {r[0] for r in rows}
 
+    def permissions_pending(self, connector: str, number: str) -> bool:
+        """Document créé par ce service dont les droits n'ont pas pu être posés."""
+        row = self.db.execute(
+            "select 1 from pending_permissions where connector = ? and number = ?", (connector, number)
+        ).fetchone()
+        return row is not None
+
+    def mark_permissions_pending(self, connector: str, number: str) -> None:
+        self.db.execute("insert or ignore into pending_permissions values (?, ?)", (connector, number))
+        self.db.commit()
+
     def remember(self, connector: str, invoice: Invoice, document_id: int | None) -> None:
         self.db.execute(
             "insert or replace into uploaded values (?, ?, ?, ?, ?, ?)",
@@ -68,6 +84,9 @@ class State:
         self.db.execute(
             "insert or replace into details values (?, ?, ?, ?)",
             (connector, invoice.number, invoice.issued.isoformat(), invoice.due and invoice.due.isoformat()),
+        )
+        self.db.execute(
+            "delete from pending_permissions where connector = ? and number = ?", (connector, invoice.number)
         )
         self.db.commit()
 
