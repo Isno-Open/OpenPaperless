@@ -200,4 +200,6 @@ def test_service_gives_connectors_their_screenshot_folder(tmp_path):
     )
     s.vault.set_credentials("free", {"login": "a", "password": "b"})
     assert s.build("free").shots == tmp_path / "shots" / "free"
-    assert make_service(tmp_path, None).build("free").shots is None
+    bare = make_service(tmp_path / "sans", None)
+    bare.vault.set_credentials("free", {"login": "a", "password": "b"})
+    assert bare.build("free").shots is None
