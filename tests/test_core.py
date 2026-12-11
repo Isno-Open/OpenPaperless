@@ -343,3 +343,43 @@ def test_document_type_is_the_connectors():
     )
     created = {json.loads(r.content)["name"] for r in seen if r.method == "POST" and "post_document" not in r.url.path}
     assert "Compte-rendu de gérance" in created and "Facture" not in created
+
+
+class SessionPage:
+    """Faux navigateur : la page de connexion redirige vers l'espace client (session gardée)."""
+
+    def __init__(self, landing):
+        self.url, self.landing, self.filled = "", landing, []
+
+    async def goto(self, url, **_):
+        self.url = self.landing
+
+    async def fill(self, selector, value):
+        self.filled.append(selector)
+
+    def locator(self, selector):
+        class NoBanner:
+            async def click(self, **_):
+                from playwright.async_api import TimeoutError as PlaywrightTimeout
+
+                raise PlaywrightTimeout("pas de bannière")
+
+        return NoBanner()
+
+
+@pytest.mark.parametrize(
+    "cls_path, landing",
+    [
+        ("openpaperless.connectors.eau_idf.EauIdf", "https://connexion.leaudiledefrance.fr/espace-particuliers/s/"),
+        ("openpaperless.connectors.afedim.Afedim", "https://proprietaires.afedim-gestion.fr/fr/client/accueil.html"),
+        ("openpaperless.connectors.free.Free", "https://adsl.free.fr/home.pl?id=1"),
+    ],
+)
+def test_login_reuses_a_valid_session(cls_path, landing):
+    import importlib
+
+    module, name = cls_path.rsplit(".", 1)
+    cls = getattr(importlib.import_module(module), name)
+    page = SessionPage(landing)
+    asyncio.run(cls({"login": "a", "password": "b"}).login(page))
+    assert page.filled == []  # aucun formulaire cherché

@@ -50,6 +50,8 @@ class EauIdf(Connector):
 
     async def login(self, page: Page) -> None:
         await page.goto(LOGIN_URL, wait_until="networkidle")
+        if HOME.search(page.url):
+            return  # la session gardée du passage précédent est encore valable
         await self.shot(page, "connexion")
         await page.fill("input[type=text]", self.creds["login"])
         await page.fill("input[type=password]", self.creds["password"])
