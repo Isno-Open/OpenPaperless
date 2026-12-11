@@ -44,6 +44,17 @@ RECENT_MD = """| Date | Fournisseur | Montant | |
 {%- endfor %}"""
 
 
+SUMMARY_LABELS = (
+    ("month_total", "Dépenses du mois"),
+    ("due_30d", "À payer sous 30 jours"),
+    ("next_amount", "Prochain prélèvement"),
+    ("next_provider", "Chez"),
+    ("next_date", "Le"),
+    ("total_12m", "Sur 12 mois"),
+    ("income_month", "Revenus du mois"),
+)
+
+
 def build_config(entities: dict[tuple[str, str], str], providers: list[tuple[str, str]], statistics: list[str]) -> dict:
     """La configuration du tableau de bord. `entities` : (appareil, clé) → entity_id.
 
@@ -54,22 +65,8 @@ def build_config(entities: dict[tuple[str, str], str], providers: list[tuple[str
         return entities.get((device, key))
 
     lists = e(SUMMARY_DEVICE, "month_total") or ""
-    figures = [
-        x
-        for x in (
-            e(SUMMARY_DEVICE, k)
-            for k in (
-                "month_total",
-                "due_30d",
-                "next_amount",
-                "next_provider",
-                "next_date",
-                "total_12m",
-                "income_month",
-            )
-        )
-        if x
-    ]
+    # Libellés courts : le nom de l'appareil (« Factures ») est déjà le titre de la carte.
+    figures = [{"entity": x, "name": label} for key, label in SUMMARY_LABELS if (x := e(SUMMARY_DEVICE, key))]
     overview: list[dict[str, Any]] = [
         {"type": "entities", "title": "Ce mois-ci", "entities": figures},
         {"type": "markdown", "title": "À payer", "content": UPCOMING_MD.replace("ENTITY", lists)},
