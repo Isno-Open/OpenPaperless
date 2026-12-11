@@ -8,6 +8,7 @@ au reste.
 from __future__ import annotations
 
 import io
+import logging
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
@@ -18,6 +19,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar
 
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Frame, Page
 from pypdf import PdfReader
 
@@ -100,6 +102,9 @@ class Classification:
     def to_dict(self) -> dict:
         return {k: (list(v) if isinstance(v, tuple) else v) for k, v in self.__dict__.items()}
 
+
+log = logging.getLogger("openpaperless")
+TRUST_CLICK_MS = 5_000
 
 # Libellés des cases qui font garder la session plus longtemps, relevés sur les sites :
 # Citya « Faire confiance à cet appareil pendant 14 jours ».
@@ -245,8 +250,20 @@ class Connector(ABC):
             )
         if not await box.count():
             return False
-        if not await box.first.is_checked():
-            await box.first.check()
+        box = box.first
+        if await box.is_checked():
+            return True
+        try:
+            await box.check(timeout=TRUST_CLICK_MS)
+        except PlaywrightError:
+            # Case stylisée (Engie) : l'input est caché sous son dessin, le clic normal n'aboutit
+            # pas. Le clic direct sur l'élément déclenche les mêmes événements.
+            await box.evaluate("e => e.click()")
+        if not await box.is_checked():
+            # Une case qui ne se coche pas ne doit pas empêcher la connexion : le code sera
+            # simplement redemandé plus tôt.
+            log.warning("%s : « faire confiance à cet appareil » n'a pas pu être coché", self.id)
+            return False
         return True
 
     async def shot(self, page: Page, step: str) -> None:
