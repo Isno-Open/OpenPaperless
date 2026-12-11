@@ -125,3 +125,12 @@ def test_service_keeps_secrets_obtained_by_a_connector(tmp_path):
     service.vault.set_credentials("ovh", {"application_key": "AK", "application_secret": "AS"})
     service.build("ovh").remember("consumer_key", "CK")
     assert service.build("ovh").creds["consumer_key"] == "CK"
+
+
+def test_env_names_are_valid_for_hyphenated_ids(tmp_path, monkeypatch):
+    from openpaperless.connector import env_name
+
+    assert env_name("eau-idf", "login") == "EAU_IDF_LOGIN"
+    monkeypatch.setenv("EAU_IDF_LOGIN", "moi")
+    v = Vault(tmp_path / "v.sqlite", Fernet.generate_key())
+    assert v.credentials("eau-idf", ("login",)) == {"login": "moi"}
