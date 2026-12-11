@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .entity import SUMMARY_DEVICE, OpenPaperlessEntity
-from .notifications import ALL_PHONES, HOME_ASSISTANT, choices, phones
+from .notifications import HOME_ASSISTANT, choices, phones
 
 TARGET_KEY = "notify_target"
 
@@ -30,11 +31,19 @@ class NotifyTargetSelect(OpenPaperlessEntity, SelectEntity, RestoreEntity):
 
     @property
     def options(self) -> list[str]:
-        return choices(phones(self.hass.services.async_services_for_domain("notify")))
+        known = choices(phones(self.hass.services.async_services_for_domain("notify")))
+        # Le téléphone choisi reste dans la liste même s'il n'est pas (encore) connu : au
+        # démarrage, l'application mobile peut s'enregistrer après nous. Le choix n'est pas
+        # perdu ; tant que le téléphone manque, l'envoi retombe sur Home Assistant (targets).
+        current = self._attr_current_option
+        return known if current in known else [*known, current]
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        if (last := await self.async_get_last_state()) is not None and last.state in (*self.options, ALL_PHONES):
+        if (last := await self.async_get_last_state()) is not None and last.state not in (
+            STATE_UNKNOWN,
+            STATE_UNAVAILABLE,
+        ):
             self._attr_current_option = last.state
         self.coordinator.notify_choice = self._attr_current_option
 

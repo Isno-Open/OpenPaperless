@@ -69,10 +69,13 @@ def latest(documents: list[Document], connector: str) -> Document | None:
 
 def new_documents(documents: list[Document], seen: set[str] | None) -> list[Document]:
     """Documents apparus depuis le dernier relevé. `seen=None` = premier relevé : rien de neuf,
-    sinon l'installation notifierait tout l'historique d'un coup."""
+    sinon l'installation notifierait tout l'historique d'un coup. De même pour un fournisseur
+    configuré plus tard : son premier passage dépose tout son historique, qui n'est pas neuf."""
     if seen is None:
         return []
-    return sorted((d for d in documents if d.key not in seen), key=lambda d: (d.issued, d.key))
+    known = {key.split(":", 1)[0] for key in seen}
+    fresh = (d for d in documents if d.key not in seen and d.connector in known)
+    return sorted(fresh, key=lambda d: (d.issued, d.key))
 
 
 def to_pay(documents: list[Document], today: date, days: int) -> list[Document]:
