@@ -25,7 +25,10 @@ COOKIES_REFUSE = "Continuer sans accepter"
 SMS_CHOICE = re.compile(r"^0\d ")  # le numéro masqué « 06 ** ** ** 88 »
 SEND_CODE = re.compile("Recevoir le code")
 PROMPT = "Code Bouygues Telecom reçu par SMS :"
+SUBMIT_CODE = re.compile("Valider|Continuer|Confirmer")
 WAIT_MS = 7_000
+CODE_WAIT_MS = 30_000
+POLL_MS = 1_000
 
 
 def login_frame(page: Page) -> Frame | None:
@@ -66,12 +69,22 @@ class Bouygues(Connector):
         code = await self.code(PROMPT)
         frame = login_frame(page) or frame
         await frame.locator("input[type=tel]").first.click()
-        await page.keyboard.type(code, delay=100)
-        await page.keyboard.press("Enter")
-        await page.wait_for_timeout(WAIT_MS)
-        if login_frame(page) is not None:
-            await self.shot(page, "code-refuse")
-            raise LoginError("bouygues : code refusé ou expiré")
+        await page.keyboard.type(code.strip(), delay=100)
+        # Selon la version du site, le code part seul à la sixième case, ou par un bouton.
+        submit = frame.get_by_role("button", name=SUBMIT_CODE)
+        if await submit.count() and await submit.first.is_enabled():
+            await submit.first.click()
+        else:
+            await page.keyboard.press("Enter")
+        for _ in range(CODE_WAIT_MS // POLL_MS):
+            await page.wait_for_timeout(POLL_MS)
+            if login_frame(page) is None:
+                return
+        await self.shot(page, "code-refuse")
+        # Ce que le cadre affiche dit pourquoi (code faux, expiré, trop d'essais).
+        frame = login_frame(page)
+        said = re.sub(r"\s+", " ", await frame.inner_text("body"))[:300] if frame else ""
+        raise LoginError(f"bouygues : le code n'a pas ouvert la session ({said})")
 
     async def list_invoices(self, page: Page) -> list[Invoice]:
         await self.shot(page, "factures")
