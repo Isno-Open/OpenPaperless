@@ -75,6 +75,50 @@ def new_documents(documents: list[Document], seen: set[str] | None) -> list[Docu
     return sorted((d for d in documents if d.key not in seen), key=lambda d: (d.issued, d.key))
 
 
+HISTORY_MONTHS = 13
+"""Mois montrés dans « Mois par mois » : le mois en cours et les douze précédents."""
+MONTH_NAMES = (
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+)
+
+
+@dataclass(frozen=True)
+class Month:
+    start: date
+    expenses: float
+    income: float
+    documents: list[Document]
+
+    @property
+    def label(self) -> str:
+        return f"{MONTH_NAMES[self.start.month - 1]} {self.start.year}"
+
+
+def months(documents: list[Document], today: date, count: int = HISTORY_MONTHS) -> list[Month]:
+    """Les `count` derniers mois, le plus récent en premier, chacun avec ses documents.
+
+    Un mois sans document a sa ligne (à zéro) : le tableau suit le calendrier sans trou.
+    """
+    out, start = [], month_start(today)
+    for _ in range(count):
+        mine = sorted((d for d in documents if month_start(d.issued) == start), key=lambda d: (d.issued, d.provider))
+        total = {flow: round(sum(d.amount or 0.0 for d in mine if d.flow == flow), 2) for flow in Flow}
+        out.append(Month(start, total[Flow.expense], total[Flow.income], mine[::-1]))
+        start = (start - timedelta(days=1)).replace(day=1)
+    return out
+
+
 def to_pay(documents: list[Document], today: date, days: int) -> list[Document]:
     """Les dépenses à régler dans les `days` jours, la plus proche en premier.
 
