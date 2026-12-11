@@ -42,6 +42,63 @@ class Invoice:
     due: date | None = None
 
 
+@dataclass(frozen=True)
+class Classification:
+    """Comment ranger les documents d'un connecteur dans Paperless. C'est l'utilisateur qui
+    décide ; chaque champ laissé à None garde le comportement par défaut indiqué.
+
+    Les valeurs sont des identifiants Paperless (ceux que la page Connecteurs propose).
+    """
+
+    correspondent: int | None = None
+    """None : le correspondant au nom du connecteur, créé au besoin."""
+    document_type: int | None = None
+    """None : le type déclaré par le connecteur (« Facture » par défaut), créé au besoin."""
+    tags: tuple[int, ...] | None = None
+    """None : l'étiquette de la catégorie du connecteur ; () : aucune étiquette."""
+    storage_path: int | None = None
+    """None : le chemin de stockage par défaut de Paperless."""
+    owner: int | None = None
+    """None : l'utilisateur du jeton d'API d'OpenPaperless."""
+    view_users: tuple[int, ...] = ()
+    view_groups: tuple[int, ...] = ()
+    change_users: tuple[int, ...] = ()
+    change_groups: tuple[int, ...] = ()
+
+    @property
+    def has_permissions(self) -> bool:
+        return self.owner is not None or any((self.view_users, self.view_groups, self.change_users, self.change_groups))
+
+    @classmethod
+    def from_dict(cls, data: dict) -> Classification:
+        """Depuis le JSON de l'API ; refuse une clé inconnue ou une valeur qui n'est pas un id."""
+        allowed = set(cls.__dataclass_fields__)
+        unknown = set(data) - allowed
+        if unknown:
+            raise ValueError(f"réglages inconnus : {sorted(unknown)}")
+        out: dict = {}
+        for key, value in data.items():
+            many = key == "tags" or key.endswith(("_users", "_groups"))
+            if value is None:
+                if many and key != "tags":
+                    raise ValueError(f"{key} doit être une liste")
+                out[key] = None
+            elif many:
+                if not isinstance(value, list) or not all(
+                    isinstance(v, int) and not isinstance(v, bool) for v in value
+                ):
+                    raise ValueError(f"{key} doit être une liste d'identifiants")
+                out[key] = tuple(value)
+            elif isinstance(value, int) and not isinstance(value, bool):
+                out[key] = value
+            else:
+                raise ValueError(f"{key} doit être un identifiant")
+        return cls(**out)
+
+    def to_dict(self) -> dict:
+        return {k: (list(v) if isinstance(v, tuple) else v) for k, v in self.__dict__.items()}
+
+
 class LoginError(RuntimeError):
     """Identifiants refusés, ou page de connexion qui ne mène pas à l'espace client."""
 
@@ -145,6 +202,7 @@ class Connector(ABC):
         self._shot_no = 0
         self._ask_code = ask_code
         self._save_secret = save_secret
+        self.classification = Classification()
 
     def remember(self, key: str, value: str) -> None:
         """Garde un secret obtenu par le connecteur (voir `obtained`) pour les passages suivants."""

@@ -32,6 +32,10 @@ Pour chaque facture, OpenPaperless crée au besoin, puis réutilise :
 - la **date de la facture** (pas celle du téléchargement) ;
 - les **champs personnalisés** « Montant », « Échéance » et « Numéro de facture ».
 
+**Tout ce classement se règle par connecteur**, dans la page Connecteurs : correspondant,
+type de document, étiquettes (ou aucune), chemin de stockage, propriétaire et droits
+d'accès. Un réglage laissé vide garde le comportement ci-dessus.
+
 Il ne modifie jamais un objet qui existe déjà. Les factures déjà déposées sont retenues
 dans une petite base locale, et Paperless refuse de toute façon un PDF en double.
 

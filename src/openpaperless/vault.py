@@ -8,13 +8,14 @@ la page est l'endroit où l'utilisateur corrige.
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from pathlib import Path
 
 from cryptography.fernet import Fernet
 
-from .connector import env_name
+from .connector import Classification, env_name
 
 SCHEMA = """
 create table if not exists credentials (
@@ -22,6 +23,10 @@ create table if not exists credentials (
     key       text not null,
     value     blob not null,
     primary key (connector, key)
+);
+create table if not exists classification (
+    connector text primary key,
+    settings  text not null
 );
 create table if not exists enabled (
     connector text primary key,
@@ -82,3 +87,11 @@ class Vault:
     def enabled(self, connector: str, default: bool) -> bool:
         row = self.db.execute("select on_ from enabled where connector = ?", (connector,)).fetchone()
         return default if row is None else bool(row[0])
+
+    def set_classification(self, connector: str, c: Classification) -> None:
+        self.db.execute("insert or replace into classification values (?, ?)", (connector, json.dumps(c.to_dict())))
+        self.db.commit()
+
+    def classification(self, connector: str) -> Classification:
+        row = self.db.execute("select settings from classification where connector = ?", (connector,)).fetchone()
+        return Classification() if row is None else Classification.from_dict(json.loads(row[0]))
