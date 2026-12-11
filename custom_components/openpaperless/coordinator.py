@@ -48,6 +48,10 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
         self.notify_new: dict[str, bool] = {}
         # Où partent les notifications : tenu par la liste « Notifier sur » du tableau de bord.
         self.notify_choice: str | None = None
+        # Vrai une fois les plateformes en place : interrupteurs et liste ont alors retrouvé leur
+        # état. Avant, rien ne s'annonce ni ne se marque « vu », sinon une facture arrivée
+        # pendant l'arrêt se perdrait sans notification.
+        self.ready = False
         self._loaded = False
 
     async def _async_update_data(self) -> Snapshot:
@@ -68,10 +72,12 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
             documents=[Document.from_api(d) for d in summary.get("documents", [])],
         )
         await self._announce(snap)
-        await import_statistics(self.hass, snap.documents)
+        await import_statistics(self.hass, self.config_entry.entry_id, snap.documents)
         return snap
 
     async def _announce(self, snap: Snapshot) -> None:
+        if not self.ready:
+            return
         options = self.config_entry.options
         fresh = new_documents(snap.documents, self._seen)
         for d in fresh:

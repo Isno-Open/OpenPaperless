@@ -193,11 +193,16 @@ class Service:
             await asyncio.sleep(SCHEDULE_TICK.total_seconds())
 
     async def tick(self, now: datetime) -> None:
-        """Un tour : les passages dus, l'un après l'autre."""
+        """Un tour : les passages dus, l'un après l'autre, puis le résumé republié.
+
+        Le résumé dépend aussi de la date (mois en cours, échéances passées) : sans passage dû
+        pendant des semaines, Home Assistant par MQTT garderait le mois précédent.
+        """
         for cid in self.due_ids(now):
             if self.start(cid):
                 while cid in self.running:
                     await asyncio.sleep(1)
+        self.publish_summary()
 
 
 def build_app(service: Service, token: str) -> web.Application:

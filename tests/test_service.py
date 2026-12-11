@@ -276,8 +276,19 @@ def test_only_connectors_due_are_run(tmp_path):
     now = datetime.now(UTC)
     assert service.due_ids(now) == ["ovh"]  # jamais passé chez OVH ; Free vient de passer
     assert "free" in service.due_ids(now + timedelta(days=32))  # un mois de silence au plus
+    published = []
+
+    class Publisher:
+        def publish_summary(self, summary):
+            published.append(summary["month_total"])
+
+    service.publisher = Publisher()
     asyncio.run(service.tick(now))
     assert ran == ["ovh"]
+    service.vault.set_enabled("ovh", False)
+    before = len(published)
+    asyncio.run(service.tick(now))
+    assert ran == ["ovh"] and len(published) == before + 1  # aucun passage dû : republié quand même
     described = service.describe(CONNECTORS["free"])
     assert described["expected"] == {"date": "2027-01-02", "amount": 1.0}
     assert described["portal"] == CONNECTORS["free"].portal

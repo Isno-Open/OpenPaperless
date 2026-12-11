@@ -88,13 +88,17 @@ def test_state_payload():
     assert p == {"status": "ok", "last_amount": 49.99, "last_date": "2026-12-01", "last_due": None, "total_12m": 599.88}
 
 
-def paperless_mock(seen: list, task_result: dict):
-    """Faux Paperless : rien n'existe au départ, tout se crée, la tâche rend `task_result`."""
+def paperless_mock(seen: list, task_result: dict, documents: dict | None = None):
+    """Faux Paperless : rien n'existe au départ, tout se crée, la tâche rend `task_result`.
+    `documents` : id → champs personnalisés déjà posés sur ce document."""
     next_id = iter(range(10, 1000))
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         path = request.url.path
+        for doc, fields in (documents or {}).items():
+            if request.method == "GET" and path == f"/api/documents/{doc}/":
+                return httpx.Response(200, json={"id": doc, "custom_fields": fields})
         if path == "/api/documents/post_document/":
             return httpx.Response(200, json="task-1")
         if path == "/api/tasks/":
@@ -260,13 +264,14 @@ def test_run_rereads_deposited_documents_once_when_the_reading_changes(tmp_path)
 
 def test_paperless_correct_sends_all_fields_and_type():
     seen: list[httpx.Request] = []
-    p = Paperless("http://p", "t", transport=paperless_mock(seen, {}))
+    p = Paperless("http://p", "t", transport=paperless_mock(seen, {}, {254: [{"field": 99, "value": "à garder"}]}))
     inv = Invoice("N1", date(2026, 12, 1), "u", Decimal("-10.33"), due=date(2026, 12, 15), document_type="Avoir")
     asyncio.run(p.correct(254, Free({"login": "a", "password": "b"}), inv))
     patch = next(r for r in seen if r.method == "PATCH")
     body = json.loads(patch.content)
     assert patch.url.path == "/api/documents/254/"
-    assert sorted(f["value"] for f in body["custom_fields"]) == ["2026-12-15", "EUR-10.33", "N1"]
+    # Le champ posé par l'utilisateur reste ; les nôtres sont corrigés.
+    assert sorted(f["value"] for f in body["custom_fields"]) == ["2026-12-15", "EUR-10.33", "N1", "à garder"]
     assert isinstance(body["document_type"], int)
 
 
