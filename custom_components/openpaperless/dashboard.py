@@ -19,29 +19,58 @@ from .entity import SUMMARY_DEVICE
 
 TITLE = "Factures"
 
-# Tableaux en Markdown, lus dans les attributs du capteur « Dépenses du mois ».
-UPCOMING_MD = """{%- set rows = state_attr('ENTITY', 'a_venir') or [] -%}
+# Tableaux lus dans les attributs du capteur « Dépenses du mois ». En HTML et non en Markdown :
+# un tableau Markdown garde sa largeur naturelle et reste collé à gauche de la carte, alors que
+# l'attribut width (que la carte Markdown de Home Assistant laisse passer) lui fait prendre
+# toute la largeur. Pas de ligne vide dans un tableau : elle couperait le bloc HTML.
+MONEY = "{{ '%.2f' | format(VALUE) | replace('.', ',') }} €"
+PDF_LINK = '{% if r.pdf %}<a href="{{ r.pdf }}" target="_blank">PDF</a>{% endif %}'
+
+
+def money(value: str) -> str:
+    return MONEY.replace("VALUE", value)
+
+
+UPCOMING_MD = (
+    """{%- set rows = state_attr('ENTITY', 'a_venir') or [] -%}
 {%- if rows -%}
-| Échéance | Fournisseur | Montant | |
-|:--|:--|--:|:--|
+<table width="100%"><tr><th align="left">Échéance</th><th align="left">Fournisseur</th><th align="right">Montant</th><th></th></tr>
 {%- for r in rows %}
-| {{ as_timestamp(r.echeance) | timestamp_custom('%d/%m') }} | {{ r.fournisseur }} | {{ '%.2f' | format(r.montant) | replace('.', ',') }} € | {% if r.pdf %}[PDF]({{ r.pdf }}){% endif %} |
+<tr><td>{{ as_timestamp(r.echeance) | timestamp_custom('%d/%m') }}</td><td>{{ r.fournisseur }}</td><td align="right">"""
+    + money("r.montant")
+    + """</td><td align="right">"""
+    + PDF_LINK
+    + """</td></tr>
 {%- endfor %}
+</table>
 {%- else -%}
-Rien à payer dans les 60 jours.
+Rien à payer pour l'instant.
 {%- endif -%}"""
+)
 
-MONTHS_MD = """| Mois | Dépenses | Revenus |
-|:--|--:|--:|
+MONTHS_MD = (
+    """<table width="100%"><tr><th align="left">Mois</th><th align="right">Dépenses</th><th align="right">Revenus</th></tr>
 {%- for m in state_attr('ENTITY', 'mois') or [] %}
-| {{ m.mois }} | {{ '%.2f' | format(m.depenses) | replace('.', ',') }} € | {{ '%.2f' | format(m.revenus) | replace('.', ',') }} € |
-{%- endfor %}"""
+<tr><td>{{ m.mois }}</td><td align="right">"""
+    + money("m.depenses")
+    + """</td><td align="right">"""
+    + money("m.revenus")
+    + """</td></tr>
+{%- endfor %}
+</table>"""
+)
 
-RECENT_MD = """| Date | Fournisseur | Montant | |
-|:--|:--|--:|:--|
+RECENT_MD = (
+    """<table width="100%"><tr><th align="left">Date</th><th align="left">Fournisseur</th><th align="right">Montant</th><th></th></tr>
 {%- for r in (state_attr('ENTITY', 'dernieres') or [])[:30] %}
-| {{ as_timestamp(r.date) | timestamp_custom('%d/%m/%Y') }} | {{ r.fournisseur }} | {% if r.montant is not none %}{{ '%.2f' | format(r.montant) | replace('.', ',') }} €{% endif %} | {% if r.pdf %}[PDF]({{ r.pdf }}){% endif %} |
-{%- endfor %}"""
+<tr><td>{{ as_timestamp(r.date) | timestamp_custom('%d/%m/%Y') }}</td><td>{{ r.fournisseur }}</td><td align="right">{% if r.montant is not none %}"""
+    + money("r.montant")
+    + """{% endif %}</td><td align="right">"""
+    + PDF_LINK
+    + """</td></tr>
+{%- endfor %}
+</table>"""
+)
 
 
 SUMMARY_LABELS = (
