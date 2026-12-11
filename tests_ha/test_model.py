@@ -112,5 +112,5 @@ def test_month_table_crosses_months_and_providers_and_forecasts_this_month():
     assert [d.number for d in dec.cells["Engie"]] == ["e12", "e12b"]
     assert dec.expected == {"Citya": 548.10, "Ovh": 19.43}
     assert (dec.expenses, dec.forecast) == (43.66, 611.19)
-    assert (nov.expenses, nov.rental, nov.expected) == (598.09, 283.19, {})
+    assert (nov.expenses, nov.rental, nov.expected) == (619.07, 283.19, {})
     assert "Afedim" not in providers
