@@ -185,3 +185,19 @@ def test_unreachable_mqtt_is_not_fatal(monkeypatch):
     monkeypatch.setenv("MQTT_HOST", "nulle-part")
     monkeypatch.setattr(m, "HomeAssistant", Down)
     assert m.home_assistant() is None
+
+
+def test_service_gives_connectors_their_screenshot_folder(tmp_path):
+    """Sans captures, un échec de connexion dans le service ne laisse rien à regarder."""
+    s = Service(
+        tmp_path,
+        State(tmp_path / "s.sqlite"),
+        Vault(tmp_path / "v.sqlite", Fernet.generate_key()),
+        None,
+        None,
+        default_enabled=set(),
+        screenshots=str(tmp_path / "shots"),
+    )
+    s.vault.set_credentials("free", {"login": "a", "password": "b"})
+    assert s.build("free").shots == tmp_path / "shots" / "free"
+    assert make_service(tmp_path, None).build("free").shots is None
