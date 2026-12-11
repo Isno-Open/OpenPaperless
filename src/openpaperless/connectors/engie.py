@@ -22,6 +22,7 @@ from ..connector import Category, Connector, Invoice, LoginError
 INVOICES_URL = "https://particuliers.engie.fr/espace-client/prive/mes-factures.html"
 LOGIN_PAGE = re.compile(r"/login-page/")
 COOKIES_REFUSE = "Continuer sans accepter"
+LOGIN_BUTTON = "Me connecter"  # exact : « Je ne parviens pas à me connecter » le contient aussi
 PROMPT = "Code de sécurité Engie reçu par courriel :"
 # Champ du code : tout champ visible qui n'est ni l'adresse, ni le mot de passe, ni une case.
 CODE_FIELD = (
@@ -52,7 +53,7 @@ class Engie(Connector):
         await page.fill("input[type=email]", self.creds["login"])
         await page.fill("input[type=password]", self.creds["password"])
         await self.trust_device(page)
-        await page.get_by_role("button", name="Me connecter").click()
+        await page.get_by_role("button", name=LOGIN_BUTTON, exact=True).click()
         # Deux issues : l'espace client (session ouverte), ou la page du code de sécurité.
         for _ in range(WAIT_MS // POLL_MS):
             await page.wait_for_timeout(POLL_MS)
