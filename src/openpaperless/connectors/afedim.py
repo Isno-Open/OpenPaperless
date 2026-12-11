@@ -94,6 +94,7 @@ class Afedim(Connector):
         await self.shot(page, "connexion")
         await page.fill("#_userid", self.creds["login"])
         await page.fill("#_pwduser", self.creds["password"])
+        await self.trust_device(page)
         await page.keyboard.press("Enter")
         try:
             await page.wait_for_url(HOME, timeout=TIMEOUT_MS)

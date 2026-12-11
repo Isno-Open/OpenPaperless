@@ -17,6 +17,7 @@ avec le fournisseur, la date, le montant et le numéro déjà renseignés.
 | L'Eau d'Île-de-France | Énergie et eau | inventaire validé | 2 factures annuelles | [eau-idf.md](docs/connectors/eau-idf.md) |
 | Afedim (propriétaire) | Logement | inventaire validé | comptes rendus de gérance, 2 ans | [afedim.md](docs/connectors/afedim.md) |
 | Citya (copropriétaire) | Logement | inventaire validé | appels de fonds depuis 2023 | [citya.md](docs/connectors/citya.md) |
+| Bouygues Telecom | Abonnements | inventaire validé (code SMS) | factures mensuelles depuis 2023 | [bouygues.md](docs/connectors/bouygues.md) |
 
 **Validé** veut dire : éprouvé de bout en bout sur un vrai compte, de la connexion au
 document rangé dans Paperless. Un connecteur imite un navigateur sur le site du
@@ -109,6 +110,12 @@ Un connecteur est une classe qui déclare son identité (`id`, `name`, `category
 implémente `login` et `list_invoices`. Voir [`connectors/free.py`](src/openpaperless/connectors/free.py).
 Chaque connecteur a sa page dans `docs/connectors/`, avec les captures du parcours ; un
 test refuse un connecteur sans documentation.
+
+Quand le site demande un code, le connecteur le demande dans la page Connecteurs
+(`await self.code(...)`), jamais ailleurs. Et quand le formulaire propose « faire confiance
+à cet appareil » ou « se souvenir de moi », il le coche (`await self.trust_device(...)`) :
+un code saisi une fois doit servir le plus longtemps possible. Un test vérifie que chaque
+connexion par formulaire l'appelle.
 
 ## Licence
 

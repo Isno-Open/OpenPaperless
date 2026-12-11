@@ -27,7 +27,7 @@ from .codes import CodeBroker
 from .connector import Classification, Connector
 from .connectors import CONNECTORS
 from .homeassistant import Status, state_payload
-from .runner import Publisher, Uploader, run_connector
+from .runner import Publisher, Uploader, run_connector, screenshots_dir
 from .state import State
 from .vault import Vault
 
@@ -44,8 +44,10 @@ class Service:
         publisher: Publisher | None,
         default_enabled: set[str],
         runner: Callable | None = None,
+        screenshots: str | None = None,
     ) -> None:
         self.data_dir = data_dir
+        self.screenshots = screenshots
         self.state = state
         self.vault = vault
         self.uploader = uploader
@@ -106,6 +108,7 @@ class Service:
 
         connector = cls(
             self.vault.credentials(connector_id, cls.credentials + cls.obtained),
+            screenshots_dir(self.screenshots, connector_id),
             ask_code=ask,
             save_secret=save,
         )

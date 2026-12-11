@@ -102,6 +102,7 @@ class Free(Connector):
         await self.shot(page, "connexion")
         await page.fill("input[name=login]", self.creds["login"])
         await page.fill("input[name=pass]", self.creds["password"])
+        await self.trust_device(page)
         await page.keyboard.press("Enter")
         try:
             # Le formulaire renvoie vers adsl.free.fr/home.pl ; rester sur /login = refus.
