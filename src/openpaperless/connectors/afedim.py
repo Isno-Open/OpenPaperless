@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 from playwright.async_api import Page
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-from ..connector import Category, Connector, Invoice, LoginError, parse_amount, pdf_text
+from ..connector import Category, Connector, Flow, Invoice, LoginError, parse_amount, pdf_text
 
 LOGIN_URL = "https://proprietaires.afedim-gestion.fr/fr/identification/authentification.html"
 DOCUMENTS_URL = "https://proprietaires.afedim-gestion.fr/fr/client/documents.html"
@@ -81,6 +81,7 @@ class Afedim(Connector):
     name = "Afedim"
     category = Category.housing
     document_type = "Compte-rendu de gérance"
+    flow = Flow.income  # le solde du compte rendu est viré au propriétaire
 
     def enrich(self, invoice: Invoice, pdf: bytes) -> Invoice:
         amount = parse_pdf(pdf_text(pdf))
