@@ -67,12 +67,23 @@ def latest(documents: list[Document], connector: str) -> Document | None:
     return max(mine, key=lambda d: (d.issued, d.number)) if mine else None
 
 
-def new_documents(documents: list[Document], seen: set[str] | None) -> list[Document]:
+def new_documents(documents: list[Document], seen: set[str] | None, ready: set[str]) -> list[Document]:
     """Documents apparus depuis le dernier relevé. `seen=None` = premier relevé : rien de neuf,
-    sinon l'installation notifierait tout l'historique d'un coup."""
+    sinon l'installation notifierait tout l'historique d'un coup.
+
+    `ready` : les fournisseurs dont un passage a déjà réussi avant ce relevé. Le premier passage
+    d'un fournisseur configuré plus tard dépose tout son historique, qui n'est pas neuf ; un
+    fournisseur déjà en place, même sans aucun document encore, annonce sa première facture.
+    """
     if seen is None:
         return []
-    return sorted((d for d in documents if d.key not in seen), key=lambda d: (d.issued, d.key))
+    fresh = (d for d in documents if d.key not in seen and d.connector in ready)
+    return sorted(fresh, key=lambda d: (d.issued, d.key))
+
+
+def succeeded(connectors: dict[str, dict]) -> set[str]:
+    """Les fournisseurs dont le dernier passage a réussi : leur historique est arrivé."""
+    return {cid for cid, c in connectors.items() if (c.get("last_run") or {}).get("ok")}
 
 
 def to_pay(documents: list[Document], today: date, days: int) -> list[Document]:

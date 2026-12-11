@@ -14,7 +14,7 @@ from openpaperless.connector import Category, Connector, Invoice, parse_amount
 from openpaperless.connectors import CONNECTORS
 from openpaperless.connectors.free import Free, parse_rows
 from openpaperless.homeassistant import SENSORS, Status, discovery_messages, state_payload
-from openpaperless.paperless import Paperless, Uploaded
+from openpaperless.paperless import Paperless, StillProcessing, Uploaded
 from openpaperless.runner import run_connector
 from openpaperless.state import State, one_year_before
 
@@ -185,9 +185,14 @@ class FakeUploader:
         return Uploaded(document_id=len(self.got), duplicate=self.duplicate)
 
     async def download(self, document_id):
-        return self.stored[document_id]
+        stored = self.stored[document_id]
+        if isinstance(stored, Exception):
+            raise stored
+        return stored
 
     async def correct(self, document_id, connector, invoice):
+        if isinstance(failure := getattr(self, "correct_fails", {}).get(document_id), Exception):
+            raise failure
         self.corrected.append((document_id, invoice.amount, invoice.document_type, invoice.due))
 
     async def set_permissions(self, document_id, connector):
@@ -260,6 +265,60 @@ def test_run_rereads_deposited_documents_once_when_the_reading_changes(tmp_path)
     up.stored[1] = b"9.99"  # si le dépôt neuf était relu, son montant changerait
     asyncio.run(run_connector(FakeBrowser(), ReadConnector([Invoice("C", date(2026, 12, 1), "u")]), fresh, up, None))
     assert fresh.reading("fake") == 2 and len(up.corrected) == 1  # une installation neuve ne relit pas ses dépôts
+
+
+def test_a_document_that_cannot_be_reread_does_not_block_the_connector(tmp_path):
+    """Afedim passe en lecture 3 ; un PDF illisible ne doit ni faire échouer le passage, ni
+    empêcher les nouvelles factures, ni être oublié : la version n'avance qu'une fois tout relu."""
+    state, up = State(tmp_path / "s.sqlite"), FakeUploader()
+    state.remember("fake", Invoice("A", date(2026, 11, 19), "u", Decimal(0)), 7)
+    state.remember("fake", Invoice("B", date(2026, 10, 21), "u", Decimal(0)), 8)
+    up.stored = {7: RuntimeError("PDF illisible"), 8: b"5.00", 1: b"%PDF"}
+    new = [Invoice("C", date(2026, 12, 1), "u", Decimal(1))]
+    r = asyncio.run(run_connector(FakeBrowser(), ReadConnector(new), state, up, None))
+    assert r.error is None and up.got == ["C"] and state.last_run("fake")["ok"]
+    assert [d for d, *_ in up.corrected] == [8] and state.reading("fake") == 1
+    up.stored[7] = b"283.19"
+    asyncio.run(run_connector(FakeBrowser(), ReadConnector(new), state, up, None))
+    assert [d for d, *_ in up.corrected] == [8, 7] and state.reading("fake") == 2
+
+
+def test_a_document_deleted_from_paperless_has_nothing_left_to_correct(tmp_path):
+    from openpaperless.paperless import DocumentGone
+
+    state, up = State(tmp_path / "s.sqlite"), FakeUploader()
+    state.remember("fake", Invoice("A", date(2026, 11, 19), "u", Decimal("10.33")), 7)
+    up.stored = {7: DocumentGone(7)}
+    up.correct_fails = {7: DocumentGone(7)}
+    credit = [Invoice("A", date(2026, 11, 19), "u", Decimal("-10.33"), document_type="Avoir")]
+    r = asyncio.run(run_connector(FakeBrowser(), ReadConnector(credit), state, up, None))
+    assert r.error is None and state.reading("fake") == 2
+    assert state.amounts("fake")["A"][1] == Decimal("-10.33")  # la base du service suit le site
+
+
+def test_a_credit_that_cannot_be_corrected_is_retried_without_failing_the_run(tmp_path):
+    state, up = State(tmp_path / "s.sqlite"), FakeUploader()
+    state.remember("fake", Invoice("A", date(2026, 11, 19), "u", Decimal("10.33")), 7)
+    up.correct_fails = {7: RuntimeError("403")}
+    credit = [Invoice("A", date(2026, 11, 19), "u", Decimal("-10.33"), document_type="Avoir")]
+    r = asyncio.run(run_connector(FakeBrowser(), FakeConnector(credit), state, up, None))
+    assert r.error is None and state.amounts("fake")["A"][1] == Decimal("10.33")  # repris au passage suivant
+    up.correct_fails = {}
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(credit), state, up, None))
+    assert up.corrected[-1][:2] == (7, Decimal("-10.33"))
+
+
+def test_paperless_reports_a_deleted_document():
+    from openpaperless.paperless import DocumentGone
+
+    async def go():
+        pl = Paperless("http://p", "t", transport=httpx.MockTransport(lambda req: httpx.Response(404)))
+        with pytest.raises(DocumentGone):
+            await pl.download(7)
+        with pytest.raises(DocumentGone):
+            await pl.correct(7, FakeConnector([]), Invoice("A", date(2026, 1, 1), "u", Decimal(1)))
+
+    asyncio.run(go())
 
 
 def test_paperless_correct_sends_all_fields_and_type():
@@ -555,6 +614,49 @@ def test_a_foreign_duplicate_is_never_corrected(tmp_path):
     credit = [Invoice("A", date(2026, 12, 1), "u", Decimal("-10.33"), document_type="Avoir")]
     asyncio.run(run_connector(FakeBrowser(), ReadConnector(credit), state, up, None))
     assert up.corrected == [] and "A" in state.known("fake")
+
+
+def test_a_document_paperless_created_after_a_timeout_stays_ours(tmp_path):
+    """Délai dépassé pendant la reconnaissance de texte : Paperless crée quand même le document,
+    et le passage suivant le voit en « doublon ». C'est le nôtre : il reste corrigeable."""
+
+    class TimeoutOnce(FakeUploader):
+        async def upload(self, connector, invoice, pdf):
+            if not self.got:
+                self.got.append(invoice.number)
+                raise StillProcessing("tâche Paperless trop longue")
+            return await super().upload(connector, invoice, pdf)
+
+    state, up = State(tmp_path / "s.sqlite"), TimeoutOnce(duplicate=True)
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES[2:]), state, up, None))
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES[2:]), state, up, None))
+    assert "A" in state.known("fake") and not state.foreign("fake", "A")
+
+
+def test_a_failure_before_the_pdf_is_handed_over_proves_nothing(tmp_path):
+    """Échec avant la remise (création du correspondant, réseau) : le doublon vu ensuite peut
+    être un import à la main. Il reste étranger, donc jamais corrigé."""
+
+    class FailsBeforeSubmitting(FakeUploader):
+        async def upload(self, connector, invoice, pdf):
+            if not self.got:
+                self.got.append(invoice.number)
+                raise RuntimeError("POST /api/correspondents/ : 500")
+            return await super().upload(connector, invoice, pdf)
+
+    state, up = State(tmp_path / "s.sqlite"), FailsBeforeSubmitting(duplicate=True)
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES[2:]), state, up, None))
+    asyncio.run(run_connector(FakeBrowser(), FakeConnector(INVOICES[2:]), state, up, None))
+    assert "A" in state.known("fake") and state.foreign("fake", "A")
+
+
+def test_paperless_says_when_it_kept_the_pdf_but_did_not_finish(monkeypatch):
+    import openpaperless.paperless as pl_mod
+
+    monkeypatch.setattr(pl_mod, "TASK_TIMEOUT_SECONDS", 0)
+    pl = Paperless("http://p", "t", transport=httpx.MockTransport(lambda req: httpx.Response(200, json=[])))
+    with pytest.raises(StillProcessing):
+        asyncio.run(pl._wait("t1"))
 
 
 def test_run_retries_permissions_that_failed(tmp_path):

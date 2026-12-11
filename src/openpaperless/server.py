@@ -83,6 +83,7 @@ class Service:
             "enabled": self.vault.enabled(cls.id, cls.id in self.default_enabled),
             "running": cls.id in self.running,
             "code_prompt": self.broker.pending(cls.id),
+            "code_request": self.broker.pending_id(cls.id),
             "invoices": self.state.count(cls.id),
             "last_run": self.state.last_run(cls.id),
             "next_check": self.next_check(cls.id).isoformat(),

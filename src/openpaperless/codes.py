@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from uuid import uuid4
 
 DEFAULT_TIMEOUT_SECONDS = 15 * 60
 
@@ -23,6 +24,9 @@ class CodeTimeout(RuntimeError):
 class Pending:
     prompt: str
     future: asyncio.Future[str]
+    # Une demande se reconnaît à son identifiant, pas à son texte : Bouygues, Engie et Citya
+    # posent toujours la même question, et une nouvelle demande doit se signaler à nouveau.
+    id: str = field(default_factory=lambda: uuid4().hex)
 
 
 class CodeBroker:
@@ -34,6 +38,11 @@ class CodeBroker:
         """Le texte de la demande en cours pour ce connecteur, ou None."""
         p = self._pending.get(connector)
         return p.prompt if p else None
+
+    def pending_id(self, connector: str) -> str | None:
+        """L'identifiant de la demande en cours : il change à chaque nouvelle demande."""
+        p = self._pending.get(connector)
+        return p.id if p else None
 
     async def request(self, connector: str, prompt: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> str:
         future: asyncio.Future[str] = asyncio.get_running_loop().create_future()

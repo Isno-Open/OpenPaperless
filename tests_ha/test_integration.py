@@ -16,6 +16,7 @@ from custom_components.openpaperless.const import (
     CONF_URL,
     DASHBOARD_URL,
     DOMAIN,
+    EVENT_CODE_REQUESTED,
     EVENT_NEW_INVOICE,
 )
 
@@ -52,6 +53,7 @@ CONNECTORS = [
         "running": True,
         "invoices": 0,
         "code_prompt": "Code Bouygues Telecom reçu par SMS :",
+        "code_request": "r1",
         "last_run": None,
     },
 ]
@@ -85,9 +87,10 @@ def summary(documents):
     }
 
 
-def mock_service(aioclient_mock, documents):
+def mock_service(aioclient_mock, documents, code_request="r1"):
     aioclient_mock.clear_requests()
-    aioclient_mock.get(f"{URL}/api/connectors", json=CONNECTORS)
+    connectors = [{**c, "code_request": code_request} if c.get("code_prompt") else c for c in CONNECTORS]
+    aioclient_mock.get(f"{URL}/api/connectors", json=connectors)
     aioclient_mock.get(f"{URL}/api/summary", json=summary(documents))
     aioclient_mock.get(f"{URL}/api/documents/7/pdf", content=b"%PDF-1.7 facture")
 
@@ -267,3 +270,64 @@ async def test_only_one_openpaperless_per_home_assistant(hass, aioclient_mock):
     await setup(hass, aioclient_mock, [])
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert result["type"] == "abort" and result["reason"] == "single_instance_allowed"
+
+
+async def test_an_unread_invoice_is_not_replaced_by_the_next_one(hass, aioclient_mock):
+    from homeassistant.components.persistent_notification import _async_get_or_create_notifications
+
+    entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)])
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": entity(hass, "free", "notify_new", "switch")}, blocking=True
+    )
+    docs = [document("F1", "2026-11-02", 49.99)]
+    for number, amount in (("F2", 20.98), ("F3", 30.5)):
+        docs.append(document(number, "2026-12-02", amount))
+        mock_service(aioclient_mock, docs)
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+    messages = [n["message"] for n in _async_get_or_create_notifications(hass).values()]
+    assert any("20,98" in m for m in messages) and any("30,50" in m for m in messages), messages
+
+
+async def test_the_chosen_phone_survives_a_restart_before_the_mobile_app_is_ready(hass, aioclient_mock):
+    """Au démarrage, l'application mobile peut enregistrer son service après nous."""
+    from homeassistant.core import State
+    from pytest_homeassistant_custom_component.common import mock_restore_cache
+
+    mock_restore_cache(hass, [State("select.factures_notify_on", "Pixel 8")])
+    entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)])
+    select = entity(hass, "factures", "notify_target", "select")
+    assert select == "select.factures_notify_on"
+    assert hass.states.get(select).state == "Pixel 8" and entry.runtime_data.notify_choice == "Pixel 8"
+
+
+async def test_a_pending_code_is_not_notified_again_after_a_reload(hass, aioclient_mock):
+    events = []
+    hass.bus.async_listen(EVENT_CODE_REQUESTED, events.append)
+    entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)])
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert [e.data["connector"] for e in events] == ["bouygues"]  # signalé une fois
+    assert await hass.config_entries.async_reload(entry.entry_id)  # un changement d'option recharge
+    await hass.async_block_till_done()
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert len(events) == 1
+    # Arrêt, la demande expire, une nouvelle arrive avec le même texte : elle se signale.
+    mock_service(aioclient_mock, [document("F1", "2026-11-02", 49.99)], code_request="r2")
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert len(events) == 2
+
+
+async def test_the_backlog_of_a_provider_still_on_its_first_run_is_not_announced(hass, aioclient_mock):
+    """Bouygues dépose son historique pendant son premier passage (pas encore réussi) : silence.
+    Free, en place, annonce sa nouvelle facture."""
+    entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)])
+    events = []
+    hass.bus.async_listen(EVENT_NEW_INVOICE, events.append)
+    backlog = [{**document(f"B{m}", f"2026-{m:02d}-05", 20.0), "connector": "bouygues"} for m in (9, 10, 11)]
+    mock_service(aioclient_mock, [document("F1", "2026-11-02", 49.99), document("F2", "2026-12-02", 20.98), *backlog])
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert [e.data["number"] for e in events] == ["F2"]

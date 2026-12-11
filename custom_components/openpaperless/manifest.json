@@ -1,6 +1,7 @@
 {
   "domain": "openpaperless",
   "name": "OpenPaperless",
+  "after_dependencies": ["mobile_app"],
   "codeowners": ["@Shad107"],
   "config_flow": true,
   "dependencies": ["recorder", "lovelace", "frontend"],
