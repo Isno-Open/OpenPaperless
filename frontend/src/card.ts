@@ -198,11 +198,12 @@ export class OpenPaperlessCard extends LitElement {
     const spent = m.documents.filter((x) => !x.locatif);
     const rental = m.documents.filter((x) => x.locatif);
     const expected = Object.entries(m.prevu);
+    const wide = this.config?.view === VIEW.detail;
     const docRow = (x: MonthDocument) => html`<tr>
       <td class="muted">${this.day(x.date)}</td>
-      <td>${this.dot(x.fournisseur, d)}${x.fournisseur}</td>
+      <td class="name">${this.dot(x.fournisseur, d)}${x.fournisseur}</td>
       <td class="num ${(x.montant ?? 0) < 0 ? "credit" : ""}">${this.money(x.montant)}</td>
-      <td class="muted">${x.echeance ? `éch. ${this.day(x.echeance)}` : ""}</td>
+      ${wide ? html`<td class="muted">${x.echeance ? `éch. ${this.day(x.echeance)}` : ""}</td>` : nothing}
       <td class="num">${this.pdf(x.pdf)}</td>
     </tr>`;
     return html`<div class="scroll">
@@ -211,9 +212,9 @@ export class OpenPaperlessCard extends LitElement {
           ${expected.map(
             ([p, v]) => html`<tr class="expected">
               <td class="muted">≈</td>
-              <td>${this.dot(p, d)}${p}</td>
+              <td class="name">${this.dot(p, d)}${p}</td>
               <td class="num">${this.money(v)}</td>
-              <td class="muted">attendue</td>
+              ${wide ? html`<td class="muted">attendue</td>` : nothing}
               <td></td>
             </tr>`,
           )}
@@ -254,7 +255,7 @@ export class OpenPaperlessCard extends LitElement {
           const days = r.echeance ? Math.round((new Date(`${r.echeance}T00:00:00`).getTime() - today) / DAY_MS) : null;
           return html`<tr>
             <td><span class="badge">${days === null ? "" : days <= 0 ? "aujourd'hui" : `dans ${days} j`}</span></td>
-            <td>${this.dot(r.fournisseur, d)}${r.fournisseur}</td>
+            <td class="name">${this.dot(r.fournisseur, d)}${r.fournisseur}</td>
             <td class="num">${this.money(r.montant)}</td>
             <td class="muted">${this.day(r.echeance)}</td>
             <td class="num">${this.pdf(r.pdf)}</td>
@@ -270,7 +271,7 @@ export class OpenPaperlessCard extends LitElement {
         ${rows.map(
           (r) => html`<tr>
             <td class="muted">${this.day(r.date, withYear)}</td>
-            <td>${this.dot(r.fournisseur, d)}${r.fournisseur}</td>
+            <td class="name">${this.dot(r.fournisseur, d)}${r.fournisseur}</td>
             <td class="num ${(r.montant ?? 0) < 0 ? "credit" : ""}">${this.money(r.montant)}</td>
             <td class="num">${this.pdf(r.pdf)}</td>
           </tr>`,
@@ -366,6 +367,7 @@ export class OpenPaperlessCard extends LitElement {
     const width = 100 / Math.max(1, months.length);
     return html`<svg class="chart" viewBox="0 0 100 ${CHART_HEIGHT + 14}" preserveAspectRatio="none" role="img">
         <line class="axis" x1="0" x2="100" y1=${y(0)} y2=${y(0)}></line>
+        <line class="grid" x1="0" x2="100" y1=${y(top)} y2=${y(top)}></line>
         ${stacks.map(
           (s, i) => svg`<g class="bar" @click=${() => this.open(s.m.cle)}>
             <title>${s.m.libelle} : ${this.money(s.m.total)}${s.m.prevision !== null ? ` (≈ ${this.money(s.m.prevision)} prévus)` : ""}</title>
@@ -378,6 +380,7 @@ export class OpenPaperlessCard extends LitElement {
           </g>`,
         )}
       </svg>
+      <div class="scale muted">${this.money(top)}</div>
       <div class="months">${months.map((m) => html`<span>${m.libelle.split(" ")[0]}</span>`)}</div>
       <div class="legend">
         ${t.fournisseurs.map((p) => html`<span>${this.dot(p, d)}${p}</span>`)}
@@ -402,6 +405,12 @@ export class OpenPaperlessCard extends LitElement {
       font-size: var(--ha-card-header-font-size, 22px);
       font-weight: 400;
       color: var(--ha-card-header-color, var(--primary-text-color));
+    }
+    .body > * {
+      min-width: 0;
+    }
+    td.name {
+      white-space: normal;
     }
     .body {
       padding: 8px 16px 16px;
@@ -532,13 +541,25 @@ export class OpenPaperlessCard extends LitElement {
     .chart rect.expected {
       opacity: 0.35;
     }
+    .chart .grid {
+      stroke: var(--divider-color);
+      stroke-width: 0.2;
+      stroke-dasharray: 1 1;
+    }
+    .scale {
+      order: -1;
+      font-size: 0.8em;
+    }
     .months {
+      overflow: hidden;
       display: flex;
       color: var(--secondary-text-color);
       font-size: 0.8em;
     }
     .months span {
       flex: 1;
+      min-width: 0;
+      overflow: hidden;
       text-align: center;
     }
     .legend {
