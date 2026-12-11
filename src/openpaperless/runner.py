@@ -13,6 +13,7 @@ from playwright.async_api import Browser
 
 from .connector import Connector, Invoice
 from .homeassistant import Status, state_payload
+from .ledger import Record, summary
 from .paperless import Uploaded
 from .state import State, twelve_months_total
 
@@ -107,6 +108,25 @@ def total(state: State, connector_id: str, invoices: list[Invoice]) -> Decimal:
         if i.amount is not None and i.number not in known:
             known[i.number] = (i.issued, i.amount)
     return twelve_months_total(known.values(), datetime.now(UTC).date())
+
+
+def ledger_records(state: State, classes) -> list[Record]:
+    """Tous les documents déposés, de tous les connecteurs connus, pour le tableau de bord."""
+    return [
+        Record(cls.id, cls.name, cls.flow, number, issued, due, amount, doc)
+        for cls in classes
+        for number, issued, due, amount, doc in state.documents(cls.id)
+    ]
+
+
+def safe_publish_summary(publisher, state: State, classes, paperless_url: str | None = None) -> None:
+    """Publie l'appareil « Factures ». Home Assistant facultatif : une erreur ne coupe rien."""
+    if publisher is None or not hasattr(publisher, "publish_summary"):
+        return
+    try:
+        publisher.publish_summary(summary(ledger_records(state, classes), datetime.now(UTC).date(), paperless_url))
+    except Exception as e:  # noqa: BLE001 : idem
+        log.warning("publication du tableau de bord vers Home Assistant impossible (%s)", e)
 
 
 def safe_announce(publisher: Publisher | None, connector: Connector) -> None:

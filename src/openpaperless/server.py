@@ -27,7 +27,7 @@ from .codes import CodeBroker
 from .connector import Classification, Connector
 from .connectors import CONNECTORS
 from .homeassistant import Status, state_payload
-from .runner import Publisher, Uploader, run_connector, screenshots_dir
+from .runner import Publisher, Uploader, run_connector, safe_publish_summary, screenshots_dir
 from .state import State
 from .vault import Vault
 
@@ -45,7 +45,9 @@ class Service:
         default_enabled: set[str],
         runner: Callable | None = None,
         screenshots: str | None = None,
+        paperless_public_url: str | None = None,
     ) -> None:
+        self.paperless_public_url = paperless_public_url
         self.data_dir = data_dir
         self.screenshots = screenshots
         self.state = state
@@ -95,6 +97,11 @@ class Service:
             await self._runner(connector_id)
         finally:
             self.running.discard(connector_id)
+            self.publish_summary()
+
+    def publish_summary(self) -> None:
+        """Le tableau de bord « Factures » de Home Assistant, recalculé depuis l'état."""
+        safe_publish_summary(self.publisher, self.state, CONNECTORS.values(), self.paperless_public_url)
 
     def build(self, connector_id: str) -> Connector:
         """Le connecteur avec ses identifiants, sa demande d'action et la garde de ses secrets."""

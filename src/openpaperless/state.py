@@ -126,6 +126,19 @@ class State:
         )
         return {r[0]: (date.fromisoformat(r[1]), Decimal(r[2])) for r in rows}
 
+    def documents(self, connector: str) -> list[tuple[str, date, date | None, Decimal | None, int | None]]:
+        """(numéro, date, échéance, montant, id Paperless) de chaque document déposé : date exacte du PDF."""
+        rows = self.db.execute(
+            "select u.number, coalesce(d.issued, u.issued), d.due, u.amount, u.document_id"
+            " from uploaded u left join details d on d.connector = u.connector and d.number = u.number"
+            " where u.connector = ?",
+            (connector,),
+        )
+        return [
+            (n, date.fromisoformat(i), date.fromisoformat(d) if d else None, Decimal(a) if a else None, doc)
+            for n, i, d, a, doc in rows
+        ]
+
     def last_twelve_months_total(self, connector: str, today: datetime | None = None) -> Decimal:
         return twelve_months_total(self.amounts(connector).values(), (today or datetime.now(UTC)).date())
 

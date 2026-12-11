@@ -826,3 +826,82 @@ def test_engie_parse_situation():
     assert (annual.issued, annual.due, annual.amount) == (date(2026, 12, 1), date(2026, 12, 15), Decimal("10.33"))
     assert annual.document_type is None and subscription.document_type is None
     assert (credit.amount, credit.document_type) == (Decimal("-50.00"), "Avoir")  # en faveur du client
+
+
+# --- Tableau de bord : registre des documents déposés ---
+
+
+def ledger_fixture():
+    from openpaperless.connector import Flow
+    from openpaperless.ledger import Record
+
+    return [
+        Record("free", "Free", Flow.expense, "F12", date(2026, 12, 2), date(2026, 12, 15), Decimal("49.99"), 7),
+        Record("free", "Free", Flow.expense, "F11", date(2026, 11, 2), date(2026, 11, 4), Decimal("49.99"), 6),
+        Record("engie", "Engie", Flow.expense, "E1", date(2026, 12, 1), date(2027, 1, 20), Decimal("10.33"), None),
+        Record("engie", "Engie", Flow.expense, "AV", date(2026, 12, 5), None, Decimal("-4.66"), None),  # avoir
+        Record("afedim", "Afedim", Flow.income, "C1", date(2026, 12, 3), None, Decimal(800), None),  # revenu
+        Record("citya", "Citya", Flow.expense, "C0", date(2025, 11, 1), None, Decimal(400), None),  # plus d'un an
+    ]
+
+
+def test_ledger_summary():
+    from openpaperless.ledger import HISTORY_MONTHS, summary
+
+    s = summary(ledger_fixture(), date(2026, 12, 11), "http://paperless:8000/")
+    # Mois en cours : Free + Engie - avoir ; le compte rendu de gérance est un revenu, compté à part.
+    assert s["month_total"] == 55.66 and s["income_month"] == 800.0
+    assert (s["next_amount"], s["next_date"], s["next_provider"]) == (49.99, "2026-12-15", "Free")
+    assert s["due_30d"] == 49.99  # l'échéance Engie du 20 janvier est au-delà de 30 jours
+    assert s["total_12m"] == 105.65  # Citya, vieille de plus d'un an, n'y est plus
+    a = s["attributes"]
+    assert [x["fournisseur"] for x in a["a_venir"]] == ["Free", "Engie"]
+    assert a["a_venir"][0]["lien"] == "http://paperless:8000/documents/7/details"
+    assert len(a["mois"]) == HISTORY_MONTHS and a["mois"][0]["mois"] == "2026-12"
+    assert a["mois"][1] == {"mois": "2026-11", "depenses": 49.99, "revenus": 0.0, "par_fournisseur": {"Free": 49.99}}
+    assert a["mois"][-1]["mois"] == "2025-12"
+
+
+def test_previous_months_cross_the_year():
+    from openpaperless.ledger import previous_months
+
+    assert previous_months(date(2026, 2, 28), 3) == ["2026-02", "2026-01", "2025-12"]
+
+
+def test_state_documents_prefer_the_pdf_date(tmp_path):
+    s = State(tmp_path / "s.sqlite")
+    s.remember("free", Invoice("A", date(2026, 12, 2), "u", Decimal("49.99"), due=date(2026, 12, 4)), 5)
+    assert s.documents("free") == [("A", date(2026, 12, 2), date(2026, 12, 4), Decimal("49.99"), 5)]
+
+
+def test_summary_device_discovery():
+    from openpaperless.homeassistant import ATTRIBUTES_SENSOR, SUMMARY_SENSORS, summary_discovery_messages
+
+    payloads = [json.loads(p) for _, p in summary_discovery_messages()]
+    assert len(payloads) == len(SUMMARY_SENSORS)
+    assert {p["device"]["identifiers"][0] for p in payloads} == {"openpaperless_factures"}
+    with_attributes = [p for p in payloads if "json_attributes_topic" in p]
+    assert [p["unique_id"] for p in with_attributes] == [f"openpaperless_factures_{ATTRIBUTES_SENSOR}"]
+
+
+def test_runner_publishes_the_summary_of_every_connector(tmp_path):
+    from openpaperless.runner import safe_publish_summary
+
+    state = State(tmp_path / "s.sqlite")
+    state.remember("fake", INVOICES[0], 1)
+    got = []
+
+    class Pub(FakePublisher):
+        def publish_summary(self, summary):
+            got.append(summary)
+
+    safe_publish_summary(Pub(), state, [FakeConnector], None)
+    assert [d["numero"] for d in got[0]["attributes"]["dernieres"]] == [INVOICES[0].number]
+    assert got[0]["attributes"]["dernieres"][0]["fournisseur"] == FakeConnector.name
+
+
+def test_afedim_is_income():
+    from openpaperless.connector import Flow
+    from openpaperless.connectors.afedim import Afedim
+
+    assert Afedim.flow == Flow.income and Free.flow == Flow.expense
