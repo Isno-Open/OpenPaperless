@@ -12,6 +12,7 @@ from custom_components.openpaperless.model import (
     month_table,
     monthly_sums,
     new_documents,
+    succeeded,
     to_pay,
 )
 
@@ -37,18 +38,25 @@ def test_monthly_sums_fill_empty_months_and_skip_income():
 
 def test_first_reading_announces_nothing():
     docs = [doc("a", date(2026, 12, 2), 1.0), doc("b", date(2026, 12, 3), 2.0)]
-    assert new_documents(docs, None) == []
-    assert [d.number for d in new_documents(docs, {"free:a"})] == ["b"]
+    assert new_documents(docs, None, {"free"}) == []
+    assert [d.number for d in new_documents(docs, {"free:a"}, {"free"})] == ["b"]
 
 
 def test_the_history_of_a_provider_configured_later_is_not_new():
     """Son premier passage dépose tout son historique : rien à annoncer. Sa facture suivante l'est."""
     seen = {"free:a"}
     history = [doc("e1", date(2025, 1, 2), 1.0, connector="engie"), doc("e2", date(2025, 2, 2), 1.0, connector="engie")]
-    assert new_documents([doc("a", date(2026, 12, 2), 1.0), *history], seen) == []
+    assert new_documents([doc("a", date(2026, 12, 2), 1.0), *history], seen, {"free"}) == []
     seen |= {d.key for d in history}
     later = doc("e3", date(2026, 12, 2), 1.0, connector="engie")
-    assert new_documents([*history, later], seen) == [later]
+    assert new_documents([*history, later], seen, {"free", "engie"}) == [later]
+
+
+def test_the_first_invoice_of_a_provider_already_in_place_is_new():
+    """Compte tout juste ouvert : un passage réussi, aucun document. Sa première facture est neuve."""
+    first = doc("n1", date(2026, 12, 2), 1.0, connector="engie")
+    assert new_documents([first], set(), {"engie"}) == [first]
+    assert succeeded({"engie": {"last_run": {"ok": True}}, "free": {"last_run": {"ok": False}}, "ovh": {}}) == {"engie"}
 
 
 def test_connector_status_most_urgent_first():
