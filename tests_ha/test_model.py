@@ -4,7 +4,14 @@ from datetime import date
 
 from custom_components.openpaperless.const import ConnectorStatus, Flow
 from custom_components.openpaperless.dashboard import build_config
-from custom_components.openpaperless.model import Document, connector_status, monthly_sums, new_documents
+from custom_components.openpaperless.model import (
+    Document,
+    connector_status,
+    month_expenses,
+    monthly_sums,
+    new_documents,
+    to_pay,
+)
 
 
 def doc(n, issued, amount, connector="free", flow=Flow.expense, due=None):
@@ -50,3 +57,26 @@ def test_every_provider_card_has_the_same_shape():
     assert [c["title"] for c in cards] == ["Free", "Eau"]
     assert [len(c["entities"]) for c in cards] == [len(keys), len(keys)]
     assert {c["type"] for c in cards} == {"entities"}
+
+
+def test_a_credit_is_not_to_pay():
+    today = date(2026, 12, 11)
+    docs = [
+        doc("e", date(2026, 12, 1), -10.33, "engie", due=date(2026, 12, 15)),  # avoir remboursé le 15
+        doc("c", date(2026, 12, 8), 548.10, "citya", due=date(2027, 1, 1)),
+        doc("f", date(2026, 12, 2), 49.99, due=date(2026, 12, 4)),  # échéance passée
+        doc("l", date(2026, 12, 2), 9.0, due=date(2027, 3, 1)),  # au-delà de la fenêtre
+    ]
+    assert [d.number for d in to_pay(docs, today, 60)] == ["c"]
+
+
+def test_month_expenses_are_this_month_expenses_with_credits():
+    today = date(2026, 12, 11)
+    docs = [
+        doc("e", date(2026, 12, 1), -10.33, "engie"),
+        doc("f", date(2026, 12, 2), 49.99),
+        doc("n", date(2026, 11, 30), 20.0),  # mois précédent
+        doc("r", date(2026, 12, 3), 800.0, "afedim", Flow.income),  # revenu
+        doc("x", date(2026, 12, 4), None),  # montant inconnu
+    ]
+    assert [d.number for d in month_expenses(docs, today)] == ["e", "f"]
