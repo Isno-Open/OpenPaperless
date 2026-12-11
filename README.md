@@ -115,18 +115,15 @@ docker compose run --rm openpaperless --dry-run
 liste les factures que chaque connecteur trouve, sans rien déposer.
 `--once --limit 3` dépose les trois plus anciennes, pour vérifier le rangement.
 
-## Écrire un connecteur
+## Ajouter un fournisseur
 
-Un connecteur est une classe qui déclare son identité (`id`, `name`, `category`) et
-implémente `login` et `list_invoices`. Voir [`connectors/free.py`](src/openpaperless/connectors/free.py).
-Chaque connecteur a sa page dans `docs/connectors/`, avec les captures du parcours ; un
-test refuse un connecteur sans documentation.
+Un fournisseur de plus, c'est un connecteur : une classe Python qui se connecte, liste les
+factures et télécharge leurs PDF. Le service, la page Connecteurs de Paperless et Home
+Assistant le prennent en charge tout seuls. Le guide pas à pas, avec un squelette commenté,
+les règles que les essais font respecter et ce qu'une PR doit contenir :
+[docs/writing-a-connector.md](docs/writing-a-connector.md).
 
-Quand le site demande un code, le connecteur le demande dans la page Connecteurs
-(`await self.code(...)`), jamais ailleurs. Et quand le formulaire propose « faire confiance
-à cet appareil » ou « se souvenir de moi », il le coche (`await self.trust_device(...)`) :
-un code saisi une fois doit servir le plus longtemps possible. Un test vérifie que chaque
-connexion par formulaire l'appelle.
+Pas développeur ? Une issue « Proposer un fournisseur » suffit pour le demander.
 
 ## Licence
 
