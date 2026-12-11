@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 from datetime import datetime
+from decimal import Decimal
 from urllib.parse import parse_qs, urlparse
 
 from playwright.async_api import Page
@@ -42,12 +43,16 @@ CATEGORY_CARD = "Comptes-rendus de gérance"
 GUID_CHARS = 12
 
 
-# Le compte rendu a deux parties : le compte propriétaire (ce qui lui est viré), puis le détail
-# de chaque mandat, dont le dernier solde vaut 0,00 une fois le virement fait. Le montant est
-# le dernier « Solde au » du compte propriétaire seul (relevé le 2026-12-11 : 283,19 € en
-# novembre, que la première lecture, sur tout le document, rendait à 0,00).
-_OWNER_ACCOUNT = re.compile(r"COMPTE PROPRIETAIRE(.*?)(?:Nous vous prions|COMPTE MANDAT)", re.DOTALL)
-_BALANCE = re.compile(r"Solde au \d{2}/\d{2}/\d{4}\s+(-?[\d\s.]*\d,\d{2})")
+# Le compte rendu a deux parties : le compte propriétaire, puis le détail de chaque mandat.
+# Le montant du mois est la ligne « Montant reporté du mandat vers compte propriétaire de la
+# période » du compte propriétaire (une par mandat). Le PDF perd ses colonnes Débit et Crédit :
+# le sens se lit dans la phrase qui suit, « procéder au virement » quand Afedim verse,
+# « régulariser la situation » quand le propriétaire doit (charges plus fortes que les loyers).
+# Relevé le 2026-12-11 sur 23 comptes rendus : 283,19 € versés en novembre 2026, 33,20 € dus
+# chaque mois de janvier à juin 2026, que les soldes cumulés (66,40, 99,60…) ne disent pas.
+_OWNER_ACCOUNT = re.compile(r"COMPTE PROPRIETAIRE(.*?)(?:Nous vous prions|COMPTE MANDAT)", re.S)
+_REPORTED = re.compile(r"Montant reporté du mandat vers compte propriétaire de la période\s+([\d\s.]*\d,\d{2})")
+_OWNER_PAYS = "régulariser la situation"
 
 
 async def refuse_cookies(page: Page) -> None:
@@ -59,11 +64,14 @@ async def refuse_cookies(page: Page) -> None:
         return
 
 
-def parse_pdf(text: str) -> str | None:
-    """Le dernier « Solde au … » du compte propriétaire : ce qui lui est viré."""
+def parse_pdf(text: str) -> Decimal | None:
+    """Ce que le mois rapporte au propriétaire : positif s'il est versé, négatif s'il doit."""
     owner = _OWNER_ACCOUNT.search(text)
-    found = _BALANCE.findall(owner.group(1)) if owner else []
-    return found[-1] if found else None
+    found = [parse_amount(x) for x in _REPORTED.findall(owner.group(1))] if owner else []
+    if not found or None in found:
+        return None
+    total = sum(found, Decimal(0))
+    return -total if _OWNER_PAYS in text[owner.end() :] else total
 
 
 def parse_rows(rows: list[dict[str, str]]) -> list[Invoice]:
@@ -87,11 +95,11 @@ class Afedim(Connector):
     category = Category.housing
     document_type = "Compte-rendu de gérance"
     flow = Flow.income  # le solde du compte rendu est viré au propriétaire
-    reading = 2  # 2 : le solde du compte propriétaire, et non le dernier du document
+    reading = 3  # 3 : le montant reporté de la période, signé ; 2 relisait un solde cumulé
 
     def enrich(self, invoice: Invoice, pdf: bytes) -> Invoice:
         amount = parse_pdf(pdf_text(pdf))
-        return replace(invoice, amount=parse_amount(amount)) if amount else invoice
+        return invoice if amount is None else replace(invoice, amount=amount)
 
     async def login(self, page: Page) -> None:
         await page.goto(LOGIN_URL, wait_until="networkidle")
