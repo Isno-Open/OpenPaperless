@@ -54,7 +54,7 @@ def test_every_provider_card_has_the_same_shape():
     """Un composant : seul le contenu varie d'un fournisseur à l'autre."""
     keys = ("status", "last_amount", "last_date", "last_due", "total_12m", "last_run", "fetch", "code")
     entities = {(cid, k): f"sensor.{cid}_{k}" for cid in ("free", "eau-idf") for k in keys}
-    config = build_config(entities, [("free", "Free"), ("eau-idf", "Eau")], [])
+    config = build_config(entities, [("free", "Free"), ("eau-idf", "Eau")])
     cards = next(v for v in config["views"] if v["path"] == "fournisseurs")["cards"]
     assert [c["title"] for c in cards] == ["Free", "Eau"]
     assert [len(c["entities"]) for c in cards] == [len(keys), len(keys)]
@@ -126,3 +126,15 @@ def test_notify_choices_and_targets():
     assert targets("Pixel 8", known) == ["mobile_app_pixel_8"]
     assert sorted(targets(ALL_PHONES, known)) == ["mobile_app_pixel_8", "mobile_app_tablette_salon"]
     assert targets(HOME_ASSISTANT, known) == [] and targets("Ancien tel", known) == []  # disparu : la cloche
+
+
+def test_card_views_are_the_ones_the_card_knows():
+    """View (Python) et VIEW (TypeScript) : une valeur qui traverse la frontière existe des deux côtés."""
+    import re
+    from pathlib import Path
+
+    from custom_components.openpaperless.dashboard import View
+
+    source = (Path(__file__).parents[1] / "frontend/src/card.ts").read_text()
+    block = source[source.index("export const VIEW = {") : source.index("} as const;")]
+    assert set(re.findall(r'^\s+\w+: "(\w+)",', block, re.MULTILINE)) == {v.value for v in View}

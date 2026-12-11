@@ -1,0 +1,18 @@
+{
+  "name": "openpaperless-card",
+  "private": true,
+  "description": "Carte « Factures » de l'intégration Home Assistant OpenPaperless.",
+  "type": "module",
+  "scripts": {
+    "gen-types": "node scripts/gen-types.ts",
+    "check": "npm run gen-types && tsc --noEmit -p .",
+    "build": "npm run check && node scripts/build.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "esbuild": "0.28.2",
+    "json-schema-to-typescript": "16.0.0",
+    "lit": "3.3.3",
+    "typescript": "7.0.2"
+  }
+}

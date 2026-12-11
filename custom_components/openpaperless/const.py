@@ -19,6 +19,9 @@ n'est contacté, le service décide seul quand passer chez chaque fournisseur.""
 EVENT_NEW_INVOICE = f"{DOMAIN}_new_invoice"
 EVENT_CODE_REQUESTED = f"{DOMAIN}_code_requested"
 
+CARD_URL = f"/{DOMAIN}/openpaperless-card.js"
+"""Adresse de la carte de l'intégration (www/openpaperless-card.js, engendré par frontend/)."""
+
 DASHBOARD_URL = "openpaperless-factures"
 DASHBOARD_ID = "openpaperless_factures"
 DASHBOARD_ICON = "mdi:receipt-text-outline"

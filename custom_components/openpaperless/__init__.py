@@ -7,6 +7,11 @@ mensuel dans les statistiques, un tableau de bord tenu à jour, et des notificat
 
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
+
+from homeassistant.components import frontend
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
@@ -14,14 +19,29 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from .api import OpenPaperlessApi
-from .const import CONF_DASHBOARD, CONF_TOKEN, CONF_URL, DOMAIN
+from .const import CARD_URL, CONF_DASHBOARD, CONF_TOKEN, CONF_URL, DOMAIN
 from .coordinator import OpenPaperlessCoordinator
 from .dashboard import async_remove_dashboard, async_update_dashboard
-from .history import statistic_id
 from .model import month_key, month_label, month_starts
 from .view import DocumentView
 
 PLATFORMS = [Platform.SENSOR, Platform.BUTTON, Platform.TEXT, Platform.CALENDAR, Platform.SWITCH, Platform.SELECT]
+
+CARD_FILE = Path(__file__).parent / "www" / "openpaperless-card.js"
+
+
+async def _register_card(hass: HomeAssistant) -> None:
+    """Sert la carte et la charge dans chaque page : rien à installer pour l'utilisateur.
+
+    Son empreinte est dans l'adresse : une nouvelle version n'est pas masquée par le cache.
+    """
+    if hass.data.get(f"{DOMAIN}_card"):
+        return
+    digest = await hass.async_add_executor_job(lambda: hashlib.sha256(CARD_FILE.read_bytes()).hexdigest()[:12])
+    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE), True)])
+    frontend.add_extra_js_url(hass, f"{CARD_URL}?v={digest}")
+    hass.data[f"{DOMAIN}_card"] = True
+
 
 type OpenPaperlessConfigEntry = ConfigEntry[OpenPaperlessCoordinator]
 
@@ -32,6 +52,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: OpenPaperlessConfigEntry
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
 
+    await _register_card(hass)
     if not hass.data.get(f"{DOMAIN}_view"):
         hass.http.register_view(DocumentView())
         hass.data[f"{DOMAIN}_view"] = True
@@ -44,13 +65,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: OpenPaperlessConfigEntry
         def refresh_dashboard() -> None:
             snap = coordinator.data
             providers = [(cid, c["name"]) for cid, c in snap.connectors.items()]
-            with_documents = sorted({d.connector for d in snap.documents})
             hass.async_create_task(
                 async_update_dashboard(
                     hass,
                     entry.entry_id,
                     providers,
-                    [statistic_id(c) for c in with_documents],
                     [(month_key(s), month_label(s)) for s in month_starts(dt_util.now().date())],
                 )
             )
