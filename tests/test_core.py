@@ -885,6 +885,14 @@ ENGIE_RESPONSE = {
             "2023": [
                 {"dateFormated": "2 Novembre 2023", "type": None, "montant": "77.90", "url": engie_url("annuelle-2026")}
             ],
+            "2022": [
+                {
+                    "dateFormated": "1 Décembre 2022",
+                    "type": "NEGATIVE",
+                    "montant": "-30.00",
+                    "url": engie_url("annuelle-2022"),
+                }
+            ],
         }
     },
 }
@@ -893,9 +901,25 @@ ENGIE_RESPONSE = {
 def test_engie_parse_situation():
     from openpaperless.connectors.engie import parse_situation
 
+    # La facture annuelle qui figure aussi dans l'historique comme avoir reste un avoir.
+    both = {
+        "factureAnnuelle": {
+            **ENGIE_RESPONSE["factureAnnuelle"],
+            "url": engie_url("annuelle-2022"),
+            "dateEmission": "1 Décembre 2022",
+        },
+        "historiqueFacture": ENGIE_RESPONSE["historiqueFacture"],
+    }
+    credit_annual = next(i for i in parse_situation(both) if i.number == "annuelle-2022")
+    assert (credit_annual.document_type, credit_annual.amount, credit_annual.due) == (
+        "Avoir",
+        Decimal("-30.00"),
+        date(2026, 12, 15),
+    )
     got = parse_situation(ENGIE_RESPONSE)
-    assert [i.number for i in got] == ["annuelle-2026", "avoir-1", "souscr"]  # un docId une fois, date lisible
-    annual, credit, subscription = got
+    # un docId une fois, date lisible
+    assert [i.number for i in got] == ["annuelle-2026", "avoir-1", "souscr", "annuelle-2022"]
+    annual, credit, subscription, _ = got
     assert (annual.issued, annual.due, annual.amount) == (date(2026, 12, 1), date(2026, 12, 15), Decimal("-10.33"))
     assert annual.document_type == "Avoir"  # remboursement : le sens est dans `statut`
     assert subscription.document_type is None
