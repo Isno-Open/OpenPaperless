@@ -26,7 +26,6 @@ class Field(StrEnum):
 
 
 FIELD_TYPES = {Field.amount: "monetary", Field.due: "date", Field.number: "string"}
-DOCUMENT_TYPE = "Facture"
 CURRENCY = "EUR"
 TASK_POLL_SECONDS = 2
 TASK_TIMEOUT_SECONDS = 600
@@ -75,7 +74,7 @@ class Paperless:
 
     async def upload(self, connector: Connector, invoice: Invoice, pdf: bytes) -> Uploaded:
         correspondent = await self._ensure("correspondents", connector.name)
-        doc_type = await self._ensure("document_types", DOCUMENT_TYPE)
+        doc_type = await self._ensure("document_types", connector.document_type)
         tag = await self._ensure("tags", connector.category.value)
         fields: dict[str, str] = {
             str(

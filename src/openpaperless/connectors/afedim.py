@@ -1,0 +1,115 @@
+"""Afedim Gestion, espace propriétaire : les comptes rendus de gérance d'un bien en location.
+
+Parcours relevé le 2026-12-10 : formulaire `#_userid` / `#_pwduser`, puis
+« Mes documents », carte « Comptes-rendus de gérance » (lien JavaScript, d'où le clic).
+Une bannière de cookies en fenêtre modale couvre la page : le connecteur les refuse,
+comme le ferait l'utilisateur. Chaque document est un lien `doc.html?action=view_doc&guid=...` téléchargeable
+avec la session ; le site ne garde que les deux dernières années (20 documents sur le
+compte d'essai, un par mois). La liste est paginée par 20 : le bouton image « Page
+suivante » mène aux plus anciens (3 de plus sur le compte d'essai, 23 au total).
+
+Ce ne sont pas des factures : le type de document est « Compte-rendu de gérance ».
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import replace
+from datetime import datetime
+from urllib.parse import parse_qs, urlparse
+
+from playwright.async_api import Page
+from playwright.async_api import TimeoutError as PlaywrightTimeout
+
+from ..connector import Category, Connector, Invoice, LoginError, parse_amount, pdf_text
+
+LOGIN_URL = "https://proprietaires.afedim-gestion.fr/fr/identification/authentification.html"
+DOCUMENTS_URL = "https://proprietaires.afedim-gestion.fr/fr/client/documents.html"
+HOME = re.compile(r"/fr/client/")
+TIMEOUT_MS = 30_000
+DOC_LINKS = "a.act[href*='view_doc']"
+NEXT_PAGE = "input[alt='Page suivante']"
+MAX_PAGES = 50  # garde-fou : une pagination qui tournerait en rond ne bloque pas le passage
+ROWS_JS = (
+    "as => as.map(a => ({href: a.href, "
+    "text: (a.closest('li')?.parentElement?.closest('li') || a.parentElement.parentElement).innerText}))"
+)
+# Le bouton « Refuser » visible de la bannière (relevé le 2026-12-10) ; d'autres éléments
+# portent le même texte mais restent cachés.
+COOKIE_REFUSE = "#cookieLB a.ei_btn_fn_forward"
+COOKIE_TIMEOUT_MS = 5_000
+CATEGORY_CARD = "Comptes-rendus de gérance"
+
+
+# Ligne relevée dans le PDF : « Solde au 17/11/2026 283,19 » (le solde viré au propriétaire).
+_FINAL_BALANCE = re.compile(r"Solde au \d{2}/\d{2}/\d{4}\s+(-?[\d\s.]*\d,\d{2})")
+
+
+async def refuse_cookies(page: Page) -> None:
+    """Clique « Refuser » si la bannière est là ; sans bannière, ne fait rien."""
+    button = page.locator(COOKIE_REFUSE)
+    try:
+        await button.click(timeout=COOKIE_TIMEOUT_MS)
+    except PlaywrightTimeout:
+        return
+
+
+def parse_pdf(text: str) -> str | None:
+    """Le dernier « Solde au … » du compte rendu : ce qui est viré au propriétaire."""
+    found = _FINAL_BALANCE.findall(text)
+    return found[-1] if found else None
+
+
+def parse_rows(rows: list[dict[str, str]]) -> list[Invoice]:
+    """Liens bruts {href, text} → documents datés. `text` porte la date « 19/11/2026 »."""
+    out: dict[str, Invoice] = {}
+    for row in rows:
+        m = re.search(r"\b(\d{2}/\d{2}/\d{4})\b", row["text"])
+        guid = parse_qs(urlparse(row["href"]).query).get("guid", [""])[0]
+        if not m or not guid:
+            continue
+        issued = datetime.strptime(m.group(1), "%d/%m/%Y").date()
+        # Le guid est long et opaque : le numéro lisible est la date du compte rendu.
+        number = f"CRG-{issued.isoformat()}"
+        out[number] = Invoice(number=number, issued=issued, url=row["href"])
+    return sorted(out.values(), key=lambda i: i.issued, reverse=True)
+
+
+class Afedim(Connector):
+    id = "afedim"
+    name = "Afedim"
+    category = Category.housing
+    document_type = "Compte-rendu de gérance"
+
+    def enrich(self, invoice: Invoice, pdf: bytes) -> Invoice:
+        amount = parse_pdf(pdf_text(pdf))
+        return replace(invoice, amount=parse_amount(amount)) if amount else invoice
+
+    async def login(self, page: Page) -> None:
+        await page.goto(LOGIN_URL, wait_until="networkidle")
+        await refuse_cookies(page)
+        await self.shot(page, "connexion")
+        await page.fill("#_userid", self.creds["login"])
+        await page.fill("#_pwduser", self.creds["password"])
+        await page.keyboard.press("Enter")
+        try:
+            await page.wait_for_url(HOME, timeout=TIMEOUT_MS)
+        except PlaywrightTimeout as e:
+            raise LoginError("afedim : identifiant ou mot de passe refusé") from e
+        await refuse_cookies(page)
+        await self.shot(page, "accueil")
+
+    async def list_invoices(self, page: Page) -> list[Invoice]:
+        await page.goto(DOCUMENTS_URL, wait_until="networkidle")
+        await refuse_cookies(page)
+        await page.locator("a", has_text=CATEGORY_CARD).first.click()
+        await page.locator(DOC_LINKS).first.wait_for(timeout=TIMEOUT_MS)
+        await self.shot(page, "comptes-rendus")
+        rows = await page.eval_on_selector_all(DOC_LINKS, ROWS_JS)
+        for _ in range(MAX_PAGES):
+            if not await page.locator(NEXT_PAGE).count():
+                break
+            await page.locator(NEXT_PAGE).click()
+            await page.wait_for_load_state("networkidle")
+            rows += await page.eval_on_selector_all(DOC_LINKS, ROWS_JS)
+        return parse_rows(rows)
