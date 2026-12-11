@@ -68,6 +68,32 @@ Aucune dépense ce mois-ci.
 {%- endif -%}"""
 )
 
+# Tableau croisé : une ligne par mois, une colonne par fournisseur ; chaque montant ouvre son PDF.
+# « ≈ » : facture attendue ce mois-ci et pas encore arrivée, à son montant habituel.
+TABLE_MD = (
+    """{%- set t = state_attr('ENTITY', 'tableau') -%}
+{%- if t -%}
+<table width="100%"><tr><th align="left">Mois</th>{% for f in t.fournisseurs %}<th align="right">{{ f }}</th>{% endfor %}<th align="right">Total</th>{% if t.locatif %}<th align="right">Locatif</th>{% endif %}</tr>
+{%- for m in t.mois %}
+<tr><td>{{ m.libelle }}</td>{% for f in t.fournisseurs %}<td align="right">{% for x in m.cellules.get(f, []) %}{% if not loop.first %}<br>{% endif %}{% if x.pdf %}<a href="{{ x.pdf }}" target="_blank">"""
+    + money("x.montant")
+    + """</a>{% else %}"""
+    + money("x.montant")
+    + """{% endif %}{% endfor %}{% if f in m.prevu %}<i>≈ """
+    + money("m.prevu[f]")
+    + """</i>{% endif %}</td>{% endfor %}<td align="right"><b>"""
+    + money("m.total")
+    + """</b>{% if m.prevision is not none %}<br><i>≈ """
+    + money("m.prevision")
+    + """</i>{% endif %}</td>{% if t.locatif %}<td align="right">{% if m.locatif %}"""
+    + money("m.locatif")
+    + """{% endif %}</td>{% endif %}</tr>
+{%- endfor %}
+</table>
+<i>≈ : facture attendue ce mois-ci et pas encore arrivée, à son montant habituel.</i>
+{%- endif -%}"""
+)
+
 RECENT_MD = (
     """<table width="100%"><tr><th align="left">Date</th><th align="left">Fournisseur</th><th align="right">Montant</th><th></th></tr>
 {%- for r in (state_attr('ENTITY', 'dernieres') or [])[:30] %}
@@ -83,6 +109,7 @@ RECENT_MD = (
 
 SUMMARY_LABELS = (
     ("month_total", "Dépenses du mois"),
+    ("forecast_month", "Prévision du mois"),
     ("due_30d", "À payer sous 30 jours"),
     ("next_amount", "Prochain prélèvement"),
     ("next_provider", "Chez"),
@@ -163,6 +190,13 @@ def build_config(entities: dict[tuple[str, str], str], providers: list[tuple[str
         "title": TITLE,
         "views": [
             {"title": "Vue d'ensemble", "path": "vue", "icon": "mdi:cash-multiple", "cards": overview},
+            {
+                "title": "Mois par mois",
+                "path": "mois",
+                "icon": "mdi:table",
+                "type": "panel",
+                "cards": [{"type": "markdown", "content": TABLE_MD.replace("ENTITY", lists)}],
+            },
             {"title": "Fournisseurs", "path": "fournisseurs", "icon": "mdi:domain", "cards": cards},
         ],
     }

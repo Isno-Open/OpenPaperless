@@ -107,7 +107,7 @@ def entity(hass, device, key, domain="sensor"):
 
 
 async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
-    docs = [document("F1", "2026-11-02", 49.99, "2026-11-04"), document("F2", "2099-12-02", 49.99, "2099-12-15", 7)]
+    docs = [document("F1", "2026-11-02", 49.99, "2026-11-04", 5), document("F2", "2099-12-02", 49.99, "2099-12-15", 7)]
     entry = await setup(hass, aioclient_mock, docs)
 
     assert hass.states.get(entity(hass, "free", "last_amount")).state == "49.99"
@@ -133,8 +133,11 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
 
     dashboard = hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL]
     config = await dashboard.async_load(False)
-    assert [v["path"] for v in config["views"]] == ["vue", "fournisseurs"]
-    assert [c["title"] for c in config["views"][1]["cards"]] == ["Free", "Bouygues Telecom"]
+    assert [v["path"] for v in config["views"]] == ["vue", "mois", "fournisseurs"]
+    assert [c["title"] for c in config["views"][2]["cards"]] == ["Free", "Bouygues Telecom"]
+    table = lists["tableau"]
+    assert table["fournisseurs"] == ["Free"] and table["mois"][1]["libelle"] == "nov. 2026"
+    assert "authSig=" in table["mois"][1]["cellules"]["Free"][0]["pdf"]
     calendar = next(c for c in config["views"][0]["cards"] if c["type"] == "calendar")
     assert len(calendar["entities"]) == 2  # un calendrier par fournisseur
 

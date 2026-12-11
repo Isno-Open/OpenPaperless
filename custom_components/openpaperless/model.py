@@ -96,6 +96,94 @@ def month_expenses(documents: list[Document], today: date) -> list[Document]:
     return sorted(found, key=lambda d: (d.issued, d.provider))
 
 
+HISTORY_MONTHS = 13
+"""Lignes du tableau « Mois par mois » : le mois en cours et les douze précédents."""
+MONTH_SHORT = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
+
+
+@dataclass(frozen=True)
+class Expected:
+    """La prochaine facture attendue d'un fournisseur, d'après le service (rythme et montant habituels)."""
+
+    connector: str
+    day: date
+    amount: float | None
+
+    @classmethod
+    def from_api(cls, connector: str, e: dict[str, Any] | None) -> Expected | None:
+        return None if not e else cls(connector, date.fromisoformat(e["date"]), e.get("amount"))
+
+
+@dataclass(frozen=True)
+class MonthRow:
+    start: date
+    cells: dict[str, list[Document]]
+    """Fournisseur → ses dépenses du mois."""
+    expected: dict[str, float]
+    """Fournisseur → montant attendu, pas encore facturé (mois en cours seulement)."""
+    expenses: float
+    rental: float
+    """Solde du locatif (comptes rendus de gérance) : ni une dépense, ni vraiment un revenu."""
+
+    @property
+    def label(self) -> str:
+        return f"{MONTH_SHORT[self.start.month - 1]} {self.start.year}"
+
+    @property
+    def forecast(self) -> float:
+        return round(self.expenses + sum(self.expected.values()), 2)
+
+
+def month_table(
+    documents: list[Document], expected: list[Expected], today: date, count: int = HISTORY_MONTHS
+) -> tuple[list[str], list[MonthRow]]:
+    """Tableau croisé : une ligne par mois (le plus récent d'abord), une colonne par fournisseur.
+
+    Sur le mois en cours, un fournisseur dont la facture est attendue ce mois-ci et pas encore
+    arrivée a son montant habituel en prévision : la ligne dit ce que le mois coûtera en tout.
+    """
+    current = month_start(today)
+    starts = [current]
+    while len(starts) < count:
+        starts.append((starts[-1] - timedelta(days=1)).replace(day=1))
+    names = {d.connector: d.provider for d in documents}
+    spenders = {d.connector for d in documents if d.flow == Flow.expense}
+    rows = []
+    for start in starts:
+        mine = [d for d in documents if month_start(d.issued) == start and d.amount is not None]
+        cells: dict[str, list[Document]] = defaultdict(list)
+        for d in sorted(mine, key=lambda d: d.issued):
+            if d.flow == Flow.expense:
+                cells[d.provider].append(d)
+        billed = {d.connector for d in mine}
+        coming = {
+            names[e.connector]: e.amount
+            for e in expected
+            if start == current
+            and e.connector in spenders
+            and e.amount
+            and month_start(e.day) == current
+            and e.connector not in billed
+        }
+        rows.append(
+            MonthRow(
+                start,
+                dict(cells),
+                coming,
+                round(sum(d.amount for d in mine if d.flow == Flow.expense), 2),
+                round(sum(d.amount for d in mine if d.flow == Flow.income), 2),
+            )
+        )
+    totals: dict[str, float] = defaultdict(float)
+    for r in rows:
+        for provider, docs in r.cells.items():
+            totals[provider] += sum(d.amount or 0.0 for d in docs)
+        for provider, amount in r.expected.items():
+            totals[provider] += amount
+    providers = sorted(totals, key=lambda p: -totals[p])
+    return providers, rows
+
+
 def month_start(day: date) -> date:
     return day.replace(day=1)
 
