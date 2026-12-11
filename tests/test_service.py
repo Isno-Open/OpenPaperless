@@ -8,6 +8,7 @@ from cryptography.fernet import Fernet
 
 from openpaperless.codes import CodeBroker, CodeTimeout
 from openpaperless.connector import CodeRequired
+from openpaperless.connectors import CONNECTORS
 from openpaperless.connectors.free import Free
 from openpaperless.server import Service, build_app
 from openpaperless.state import State
@@ -252,3 +253,21 @@ async def test_api_pdf_only_for_documents_this_service_deposited(aiohttp_client,
     assert r.status == 200 and r.content_type == "application/pdf" and await r.read() == b"%PDF-42"
     assert (await client.get("/api/documents/43/pdf", headers=auth)).status == 404  # pas déposé ici
     assert (await client.get("/api/documents/abc/pdf", headers=auth)).status == 404
+
+
+def test_only_connectors_due_are_run(tmp_path):
+    from datetime import UTC, date, datetime, timedelta
+    from decimal import Decimal
+
+    from openpaperless.connector import Invoice
+
+    service = make_service(tmp_path, None)
+    for cid in ("free", "ovh"):
+        service.vault.set_credentials(cid, {k: "x" for k in CONNECTORS[cid].credentials})
+        service.vault.set_enabled(cid, True)
+    for m in range(1, 13):  # Free : une facture le 2 de chaque mois, la dernière vue hier
+        service.state.remember("free", Invoice(f"F{m}", date(2026, m, 2), "u", Decimal(1)), m)
+    service.state.record_run("free", ok=True)
+    now = datetime.now(UTC)
+    assert service.due_ids(now) == ["ovh"]  # jamais passé chez OVH ; Free vient de passer
+    assert "free" in service.due_ids(now + timedelta(days=32))  # un mois de silence au plus
