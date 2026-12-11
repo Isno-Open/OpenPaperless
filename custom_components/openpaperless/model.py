@@ -114,6 +114,23 @@ class Expected:
         return None if not e else cls(connector, date.fromisoformat(e["date"]), e.get("amount"))
 
 
+def month_starts(today: date, count: int = HISTORY_MONTHS) -> list[date]:
+    """Premiers jours des `count` derniers mois, le mois en cours d'abord."""
+    starts = [month_start(today)]
+    while len(starts) < count:
+        starts.append((starts[-1] - timedelta(days=1)).replace(day=1))
+    return starts
+
+
+def month_label(start: date) -> str:
+    return f"{MONTH_SHORT[start.month - 1]} {start.year}"
+
+
+def month_key(start: date) -> str:
+    """« 2026-12 » : l'identifiant d'un mois dans les attributs et les adresses du tableau de bord."""
+    return f"{start.year:04d}-{start.month:02d}"
+
+
 @dataclass(frozen=True)
 class MonthRow:
     start: date
@@ -124,10 +141,16 @@ class MonthRow:
     expenses: float
     rental: float
     """Solde du locatif (comptes rendus de gérance) : ni une dépense, ni vraiment un revenu."""
+    documents: list[Document]
+    """Tous les documents du mois, dépenses et locatif, dans l'ordre des dates."""
 
     @property
     def label(self) -> str:
-        return f"{MONTH_SHORT[self.start.month - 1]} {self.start.year}"
+        return month_label(self.start)
+
+    @property
+    def key(self) -> str:
+        return month_key(self.start)
 
     @property
     def forecast(self) -> float:
@@ -143,9 +166,7 @@ def month_table(
     arrivée a son montant habituel en prévision : la ligne dit ce que le mois coûtera en tout.
     """
     current = month_start(today)
-    starts = [current]
-    while len(starts) < count:
-        starts.append((starts[-1] - timedelta(days=1)).replace(day=1))
+    starts = month_starts(today, count)
     names = {d.connector: d.provider for d in documents}
     spenders = {d.connector for d in documents if d.flow == Flow.expense}
     rows = []
@@ -172,6 +193,7 @@ def month_table(
                 coming,
                 round(sum(d.amount for d in mine if d.flow == Flow.expense), 2),
                 round(sum(d.amount for d in mine if d.flow == Flow.income), 2),
+                sorted((d for d in documents if month_start(d.issued) == start), key=lambda d: (d.issued, d.provider)),
             )
         )
     totals: dict[str, float] = defaultdict(float)
