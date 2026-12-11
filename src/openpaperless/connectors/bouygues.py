@@ -56,6 +56,7 @@ def login_frame(page: Page) -> Frame | None:
 class Bouygues(Connector):
     id = "bouygues"
     name = "Bouygues Telecom"
+    portal = INVOICES_URL
     category = Category.subscriptions
     _auth = ""
 

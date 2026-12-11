@@ -991,3 +991,11 @@ def test_connector_ids_have_no_underscore():
 
     for cid in CONNECTORS:
         assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", cid), cid
+
+
+def test_every_connector_declares_its_customer_portal():
+    from openpaperless.connectors import CONNECTORS
+
+    assert all(c.portal.startswith("https://") for c in CONNECTORS.values()), [
+        c.id for c in CONNECTORS.values() if not c.portal.startswith("https://")
+    ]

@@ -88,7 +88,7 @@ TABLE_MD = (
 {%- if t -%}
 <table width="100%"><tr><th align="left">Fournisseur</th>{% for m in t.mois %}<th align="right"><a href="MONTH_PATH{{ m.cle }}">{{ m.libelle }}</a></th>{% endfor %}</tr>
 {%- for f in t.fournisseurs %}
-<tr><td>{{ f }}</td>{% for m in t.mois %}<td align="right">"""
+<tr><td>{% if t.liens.get(f) %}<a href="{{ t.liens[f] }}" target="_blank">{{ f }}</a>{% else %}{{ f }}{% endif %}</td>{% for m in t.mois %}<td align="right">"""
     + CELL
     + """</td>{% endfor %}</tr>
 {%- endfor %}
@@ -103,7 +103,7 @@ TABLE_MD = (
     + """{% endif %}</td>{% endfor %}</tr>
 {%- endif %}
 </table>
-<i>Un mois ou son total ouvre le détail du mois. ≈ : facture attendue ce mois-ci et pas encore arrivée, à son montant habituel.</i>
+<i>Un fournisseur ouvre son espace client, un mois ou son total le détail du mois. ≈ : facture attendue ce mois-ci et pas encore arrivée, à son montant habituel.</i>
 {%- endif -%}"""
 )
 

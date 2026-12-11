@@ -181,6 +181,8 @@ class OpenPaperlessSummarySensor(OpenPaperlessEntity, SensorEntity):
         providers, rows = _table(snap)
         table = {
             "fournisseurs": providers,
+            # Espace client de chaque fournisseur, déclaré par son connecteur dans le service.
+            "liens": {c["name"]: c["portal"] for c in snap.connectors.values() if c.get("portal")},
             "locatif": any(r.rental for r in rows),
             "mois": [
                 {

@@ -35,6 +35,7 @@ CONNECTORS = [
         "code_prompt": None,
         "last_run": {"at": "2026-12-11T10:00:00+00:00", "ok": True, "message": ""},
         "next_check": "2026-12-30T00:00:00+00:00",
+        "portal": "https://subscribe.free.fr/login/",
     },
     {
         "id": "bouygues",
@@ -140,6 +141,7 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
     assert 'href="/openpaperless-factures/mois-{{ m.cle }}"' in config["views"][1]["cards"][0]["content"]
     assert [c["title"] for c in config["views"][2]["cards"]] == ["Free", "Bouygues Telecom"]
     table = lists["tableau"]
+    assert table["liens"] == {"Free": "https://subscribe.free.fr/login/"}  # Bouygues n'en déclare pas ici
     assert table["fournisseurs"] == ["Free"] and table["mois"][1]["libelle"] == "nov. 2026"
     assert "authSig=" in table["mois"][1]["cellules"]["Free"][0]["pdf"]
     assert table["mois"][1]["cle"] == "2026-11" and [r["numero"] for r in table["mois"][1]["documents"]] == ["F1"]

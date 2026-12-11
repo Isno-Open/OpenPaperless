@@ -58,6 +58,7 @@ POLL_MS = 1_000
 class Engie(Connector):
     id = "engie"
     name = "Engie"
+    portal = INVOICES_URL
     category = Category.energy_water
 
     async def _refuse_cookies(self, page: Page) -> None:
