@@ -1,5 +1,6 @@
 """L'intégration de bout en bout, contre un faux service OpenPaperless."""
 
+import pytest
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
@@ -15,6 +16,12 @@ from custom_components.openpaperless.const import (
 )
 
 URL = "http://op:8080"
+
+
+@pytest.fixture(autouse=True)
+def integration_ready(recorder_mock, enable_custom_integrations):
+    """L'enregistreur d'abord (il doit précéder Home Assistant), puis l'intégration du dépôt."""
+    yield
 
 CONNECTORS = [
     {
@@ -98,7 +105,7 @@ def entity(hass, device, key, domain="sensor"):
     raise AssertionError(f"pas d'entité {device} {key}")
 
 
-async def test_sensors_calendar_and_dashboard(hass, aioclient_mock, recorder_mock):
+async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
     docs = [document("F1", "2026-11-02", 49.99, "2026-11-04"), document("F2", "2099-12-02", 49.99, "2099-12-15", 7)]
     entry = await setup(hass, aioclient_mock, docs)
 
@@ -127,7 +134,7 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock, recorder_moc
     assert DASHBOARD_URL not in hass.data[LOVELACE_DATA].dashboards
 
 
-async def test_new_invoice_event_and_notification(hass, aioclient_mock, recorder_mock):
+async def test_new_invoice_event_and_notification(hass, aioclient_mock):
     entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)], {CONF_NOTIFY_NEW_INVOICE: True})
     events = []
     hass.bus.async_listen(EVENT_NEW_INVOICE, events.append)
@@ -145,7 +152,7 @@ async def test_new_invoice_event_and_notification(hass, aioclient_mock, recorder
     assert any("Free : 20,98 €, échéance le 09/12/2026" in m for m in messages), (notes, messages)
 
 
-async def test_pdf_view_needs_auth(hass, aioclient_mock, hass_client, hass_client_no_auth, recorder_mock):
+async def test_pdf_view_needs_auth(hass, aioclient_mock, hass_client, hass_client_no_auth):
     docs = [document("F2", "2099-12-02", 49.99, "2099-12-15", 7)]
     entry = await setup(hass, aioclient_mock, docs)
     path = f"/api/openpaperless/{entry.entry_id}/document/7"
