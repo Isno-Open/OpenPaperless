@@ -126,6 +126,18 @@ class State:
         )
         return {r[0]: (date.fromisoformat(r[1]), Decimal(r[2])) for r in rows}
 
+    def document_id(self, connector: str, number: str) -> int | None:
+        row = self.db.execute(
+            "select document_id from uploaded where connector = ? and number = ?", (connector, number)
+        ).fetchone()
+        return None if row is None else row[0]
+
+    def correct_amount(self, connector: str, number: str, amount: Decimal) -> None:
+        self.db.execute(
+            "update uploaded set amount = ? where connector = ? and number = ?", (str(amount), connector, number)
+        )
+        self.db.commit()
+
     def deposited(self, document_id: int) -> bool:
         """Ce document Paperless a-t-il été déposé par ce service ? Seuls ceux-là se relaient."""
         row = self.db.execute("select 1 from uploaded where document_id = ?", (document_id,)).fetchone()

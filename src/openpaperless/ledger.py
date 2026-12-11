@@ -56,8 +56,15 @@ def monthly(records: list[Record], flow: Flow) -> dict[str, dict[str, Decimal]]:
 
 
 def upcoming(records: list[Record], today: date) -> list[Record]:
-    """Les dépenses dont l'échéance n'est pas passée, la plus proche en premier."""
-    found = [r for r in records if r.flow == Flow.expense and r.due is not None and r.due >= today and r.amount]
+    """Les dépenses dont l'échéance n'est pas passée, la plus proche en premier.
+
+    Un avoir (montant négatif) a une date de remboursement, pas une échéance à payer.
+    """
+    found = [
+        r
+        for r in records
+        if r.flow == Flow.expense and r.due is not None and r.due >= today and r.amount and r.amount > 0
+    ]
     return sorted(found, key=lambda r: (r.due, r.name))
 
 

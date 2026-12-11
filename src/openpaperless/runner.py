@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -24,6 +24,7 @@ class Uploader(Protocol):
     async def upload(self, connector: Connector, invoice: Invoice, pdf: bytes) -> Uploaded: ...
     async def set_permissions(self, document_id: int, connector: Connector) -> None: ...
     async def download(self, document_id: int) -> bytes: ...
+    async def correct(self, document_id: int, connector: Connector, invoice: Invoice) -> None: ...
 
 
 class Publisher(Protocol):
@@ -83,6 +84,8 @@ async def run_connector(
             report.duplicates += up.duplicate
             report.uploaded += not up.duplicate
             log.info("%s : %s déposée%s", connector.id, invoice.number, " (déjà présente)" if up.duplicate else "")
+        if uploader:
+            await correct_credits(connector, state, uploader, invoices)
         state.record_run(connector.id, ok=True)
         current = [enriched.get(i.number) or state.completed(connector.id, i) for i in invoices]
         last = current[0] if current else None
@@ -95,6 +98,28 @@ async def run_connector(
     finally:
         await context.close()
     return report
+
+
+async def correct_credits(connector: Connector, state: State, uploader: Uploader, invoices: list[Invoice]) -> None:
+    """Un document déjà déposé comme dû, que le site donne maintenant en faveur du client.
+
+    Cas réel (Engie, 2026-12-11) : la facture annuelle d'un remboursement avait été déposée
+    avec un montant positif. Le service corrige lui-même sa base et Paperless ; Home
+    Assistant suit au relevé suivant. Seul un changement de signe vers l'avoir est repris :
+    pour le reste, le montant lu dans le PDF au dépôt fait foi.
+    """
+    stored = state.amounts(connector.id)
+    for invoice in invoices:
+        before = stored.get(invoice.number)
+        if invoice.amount is None or invoice.amount >= 0 or before is None or before[1] <= 0:
+            continue
+        doc = state.document_id(connector.id, invoice.number)
+        if doc is not None:
+            await uploader.correct(
+                doc, connector, replace(state.completed(connector.id, invoice), amount=invoice.amount)
+            )
+        state.correct_amount(connector.id, invoice.number, invoice.amount)
+        log.info("%s : %s corrigée en avoir (%s)", connector.id, invoice.number, invoice.amount)
 
 
 def total(state: State, connector_id: str, invoices: list[Invoice]) -> Decimal:

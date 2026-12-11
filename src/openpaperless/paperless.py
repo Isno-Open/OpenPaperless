@@ -81,17 +81,7 @@ class Paperless:
             "document_types", invoice.document_type or connector.document_type
         )
         tags = list(c.tags) if c.tags is not None else [await self._ensure("tags", connector.category.value)]
-        fields: dict[str, str] = {
-            str(
-                await self._ensure("custom_fields", Field.number, {"data_type": FIELD_TYPES[Field.number]})
-            ): invoice.number
-        }
-        if invoice.amount is not None:
-            fid = await self._ensure("custom_fields", Field.amount, {"data_type": FIELD_TYPES[Field.amount]})
-            fields[str(fid)] = f"{CURRENCY}{invoice.amount:.2f}"
-        if invoice.due is not None:
-            fid = await self._ensure("custom_fields", Field.due, {"data_type": FIELD_TYPES[Field.due]})
-            fields[str(fid)] = invoice.due.isoformat()
+        fields = await self._fields(invoice)
 
         data: dict[str, str | list[str]] = {
             "title": f"{connector.name} {invoice.issued:%Y-%m} n° {invoice.number}",
@@ -110,6 +100,34 @@ class Paperless:
         )
         r.raise_for_status()
         return await self._wait(r.json())
+
+    async def _fields(self, invoice: Invoice) -> dict[str, str]:
+        """Champs personnalisés d'une facture : id du champ → valeur."""
+        fields: dict[str, str] = {
+            str(
+                await self._ensure("custom_fields", Field.number, {"data_type": FIELD_TYPES[Field.number]})
+            ): invoice.number
+        }
+        if invoice.amount is not None:
+            fid = await self._ensure("custom_fields", Field.amount, {"data_type": FIELD_TYPES[Field.amount]})
+            fields[str(fid)] = f"{CURRENCY}{invoice.amount:.2f}"
+        if invoice.due is not None:
+            fid = await self._ensure("custom_fields", Field.due, {"data_type": FIELD_TYPES[Field.due]})
+            fields[str(fid)] = invoice.due.isoformat()
+        return fields
+
+    async def correct(self, document_id: int, connector: Connector, invoice: Invoice) -> None:
+        """Montant et type d'un document déjà déposé, quand le site les a donnés autrement.
+
+        Les trois champs sont renvoyés ensemble : Paperless retire ceux qu'une modification omet.
+        Un type de document choisi par l'utilisateur dans le classement reste le sien.
+        """
+        fields = await self._fields(invoice)
+        body: dict = {"custom_fields": [{"field": int(k), "value": v} for k, v in fields.items()]}
+        if connector.classification.document_type is None and invoice.document_type:
+            body["document_type"] = await self._ensure("document_types", invoice.document_type)
+        r = await self.http.patch(f"/api/documents/{document_id}/", json=body)
+        r.raise_for_status()
 
     async def download(self, document_id: int) -> bytes:
         """Le PDF d'origine d'un document, tel que Paperless le garde."""
