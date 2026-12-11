@@ -12,6 +12,7 @@ Fonctions pures, sans horloge : `now` est toujours passé.
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from itertools import pairwise
 from statistics import median
 
@@ -41,6 +42,16 @@ def expected(issued: list[date]) -> date | None:
     """La date attendue du prochain document."""
     p = period(issued)
     return None if p is None else max(issued) + p
+
+
+AMOUNTS_USED = 3
+"""Montants récents retenus pour prévoir le prochain : assez pour lisser un mois hors norme."""
+
+
+def expected_amount(amounts: list[tuple[date, Decimal | None]]) -> Decimal | None:
+    """Le montant habituel : médiane des derniers montants positifs (un avoir n'est pas le rythme)."""
+    recent = [a for _, a in sorted(amounts, key=lambda x: x[0]) if a is not None and a > 0][-AMOUNTS_USED:]
+    return median(recent) if recent else None
 
 
 def next_check(issued: list[date], last_run: datetime | None, last_ok: bool, now: datetime) -> datetime:
