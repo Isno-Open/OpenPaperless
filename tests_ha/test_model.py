@@ -94,15 +94,19 @@ def test_month_table_crosses_months_and_providers_and_forecasts_this_month():
         doc("e12b", date(2026, 12, 3), 4.0, "engie"),  # deux documents le même mois
         doc("a11", date(2026, 11, 19), 283.19, "afedim", Flow.income),
         doc("o10", date(2026, 10, 1), 19.43, "ovh"),
+        doc("b11", date(2026, 11, 9), 20.98, "bouygues"),
     ]
     expected = [
         Expected("citya", date(2026, 12, 20), 548.10),  # attendue ce mois-ci, pas arrivée
         Expected("free", date(2027, 1, 2), 49.99),  # le mois prochain : pas dans la prévision
         Expected("ovh", date(2026, 12, 1), 19.43),
         Expected("afedim", date(2026, 12, 19), 283.19),  # locatif : pas une dépense prévue
+        Expected("bouygues", date(2027, 1, 9), 20.98),  # pas facturé ce mois, mais attendu en janvier
+        Expected("engie", date(2026, 12, 15), 10.0),  # déjà un document ce mois-ci : rien de plus
     ]
     providers, rows = month_table(docs, expected, today, 3)
-    assert providers == ["Citya", "Free", "Ovh", "Engie"]  # par total décroissant, prévisions comprises
+    # Par total décroissant, prévisions comprises : OVH (19,43 + 19,43 prévus) passe devant Bouygues.
+    assert providers == ["Citya", "Free", "Ovh", "Bouygues", "Engie"]
     dec, nov, octo = rows
     assert (dec.label, nov.label, octo.label) == ("déc. 2026", "nov. 2026", "oct. 2026")
     assert [d.number for d in dec.cells["Engie"]] == ["e12", "e12b"]
