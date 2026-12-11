@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import aiohttp
@@ -37,8 +38,9 @@ class OpenPaperlessApi:
     async def connectors(self) -> list[dict[str, Any]]:
         return await (await self._request("GET", "/api/connectors")).json()
 
-    async def summary(self) -> dict[str, Any]:
-        return await (await self._request("GET", "/api/summary")).json()
+    async def summary(self, today: date) -> dict[str, Any]:
+        """Les chiffres du jour de Home Assistant, pas de celui du service (fuseaux différents)."""
+        return await (await self._request("GET", "/api/summary", params={"today": today.isoformat()})).json()
 
     async def run(self, connector_id: str) -> None:
         await self._request("POST", f"/api/connectors/{connector_id}/run")

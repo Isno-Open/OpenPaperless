@@ -82,7 +82,7 @@ async def run_connector(
             if up.document_id is not None and connector.classification.has_permissions and (not up.duplicate or retry):
                 state.mark_permissions_pending(connector.id, invoice.number)
                 await uploader.set_permissions(up.document_id, connector)
-            state.remember(connector.id, invoice, up.document_id)
+            state.remember(connector.id, invoice, up.document_id, foreign=up.duplicate and not retry)
             report.duplicates += up.duplicate
             report.uploaded += not up.duplicate
             log.info("%s : %s déposée%s", connector.id, invoice.number, " (déjà présente)" if up.duplicate else "")
@@ -116,7 +116,7 @@ async def correct_credits(connector: Connector, state: State, uploader: Uploader
         before = stored.get(invoice.number)
         if invoice.amount is None or invoice.amount >= 0 or before is None or before[1] <= 0:
             continue
-        doc = state.document_id(connector.id, invoice.number)
+        doc = state.own_document_id(connector.id, invoice.number)
         if doc is not None:
             await uploader.correct(
                 doc, connector, replace(state.completed(connector.id, invoice), amount=invoice.amount)
@@ -134,7 +134,7 @@ async def reread(connector: Connector, state: State, uploader: Uploader) -> None
     if state.reading(connector.id) >= connector.reading:
         return
     for number, issued, due, amount, doc in state.documents(connector.id):
-        if doc is None:
+        if doc is None or state.foreign(connector.id, number):
             continue
         read = connector.enrich(Invoice(number, issued, "", amount, due), await uploader.download(doc))
         if read.amount is not None and read.amount != amount:
