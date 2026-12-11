@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -43,6 +44,13 @@ class Invoice:
 
 class LoginError(RuntimeError):
     """Identifiants refusés, ou page de connexion qui ne mène pas à l'espace client."""
+
+
+class CodeRequired(RuntimeError):
+    """Le site demande un code de sécurité et personne n'est là pour le saisir (--once, --dry-run)."""
+
+
+AskCode = Callable[[str], Awaitable[str]]
 
 
 _AMOUNT = re.compile(r"-?\d[\d\s  ]*(?:[.,]\d{1,2})?")
@@ -111,13 +119,20 @@ class Connector(ABC):
     category: ClassVar[Category]
     credentials: ClassVar[tuple[str, ...]] = ("login", "password")
 
-    def __init__(self, creds: dict[str, str], shots: Path | None = None) -> None:
+    def __init__(self, creds: dict[str, str], shots: Path | None = None, ask_code: AskCode | None = None) -> None:
         missing = [k for k in self.credentials if not creds.get(k)]
         if missing:
             raise ValueError(f"{self.id} : identifiants manquants {missing}")
         self.creds = creds
         self.shots = shots
         self._shot_no = 0
+        self._ask_code = ask_code
+
+    async def code(self, prompt: str) -> str:
+        """Demande un code de sécurité à l'utilisateur et attend sa saisie."""
+        if self._ask_code is None:
+            raise CodeRequired(f"{self.id} : {prompt}")
+        return await self._ask_code(prompt)
 
     async def shot(self, page: Page, step: str) -> None:
         """Capture d'écran d'une étape, pour la documentation. Sans dossier, ne fait rien."""

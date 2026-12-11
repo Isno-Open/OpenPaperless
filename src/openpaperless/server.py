@@ -1,0 +1,190 @@
+"""Le service : passages automatiques et API de la page Connecteurs.
+
+L'API est appelée par la page Connecteurs du fork de Paperless-ngx, jamais par un
+navigateur directement : elle exige le jeton OPENPAPERLESS_API_TOKEN, que seul le serveur
+de Paperless connaît.
+
+    GET  /api/connectors                       liste, état, demande de code en cours
+    PUT  /api/connectors/{id}/credentials      {"login": "...", "password": "..."}
+    PUT  /api/connectors/{id}/enabled          {"enabled": true}
+    POST /api/connectors/{id}/run              lance un passage (rend 202 tout de suite)
+    POST /api/connectors/{id}/code             {"code": "123456"}
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import logging
+from collections.abc import Callable
+from pathlib import Path
+
+from aiohttp import web
+from playwright.async_api import async_playwright
+
+from .codes import CodeBroker
+from .connector import Connector
+from .connectors import CONNECTORS
+from .homeassistant import Status, state_payload
+from .runner import Publisher, Uploader, run_connector
+from .state import State
+from .vault import Vault
+
+log = logging.getLogger("openpaperless")
+
+
+class Service:
+    def __init__(
+        self,
+        data_dir: Path,
+        state: State,
+        vault: Vault,
+        uploader: Uploader | None,
+        publisher: Publisher | None,
+        default_enabled: set[str],
+        runner: Callable | None = None,
+    ) -> None:
+        self.data_dir = data_dir
+        self.state = state
+        self.vault = vault
+        self.uploader = uploader
+        self.publisher = publisher
+        self.default_enabled = default_enabled
+        self.broker = CodeBroker(on_change=self._code_changed)
+        self.running: set[str] = set()
+        self._tasks: set[asyncio.Task] = set()
+        self._runner = runner or self._run_with_browser
+
+    def _code_changed(self, connector_id: str, prompt: str | None) -> None:
+        if self.publisher and prompt:
+            cls = CONNECTORS[connector_id]
+            total = self.state.last_twelve_months_total(connector_id)
+            self.publisher.publish(cls, state_payload(Status.code_needed, None, total))
+
+    def describe(self, cls: type[Connector]) -> dict:
+        return {
+            "id": cls.id,
+            "name": cls.name,
+            "category": cls.category.value,
+            "credentials": list(cls.credentials),
+            "configured": self.vault.configured(cls.id, cls.credentials),
+            "enabled": self.vault.enabled(cls.id, cls.id in self.default_enabled),
+            "running": cls.id in self.running,
+            "code_prompt": self.broker.pending(cls.id),
+            "invoices": self.state.count(cls.id),
+            "last_run": self.state.last_run(cls.id),
+        }
+
+    def start(self, connector_id: str) -> bool:
+        """Lance un passage en tâche de fond. Rend False s'il en tourne déjà un."""
+        if connector_id in self.running:
+            return False
+        self.running.add(connector_id)
+        task = asyncio.create_task(self._run(connector_id))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return True
+
+    async def _run(self, connector_id: str) -> None:
+        try:
+            await self._runner(connector_id)
+        finally:
+            self.running.discard(connector_id)
+
+    async def _run_with_browser(self, connector_id: str) -> None:
+        cls = CONNECTORS[connector_id]
+
+        async def ask(prompt: str) -> str:
+            return await self.broker.request(connector_id, prompt)
+
+        connector = cls(self.vault.credentials(connector_id, cls.credentials), ask_code=ask)
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            try:
+                await run_connector(
+                    browser,
+                    connector,
+                    self.state,
+                    self.uploader,
+                    self.publisher,
+                    session=self.data_dir / "sessions" / f"{connector_id}.json",
+                )
+            finally:
+                await browser.close()
+
+    def enabled_ids(self) -> list[str]:
+        return [
+            c.id
+            for c in CONNECTORS.values()
+            if self.vault.enabled(c.id, c.id in self.default_enabled) and self.vault.configured(c.id, c.credentials)
+        ]
+
+    async def schedule(self, interval_hours: float) -> None:
+        """Un passage de chaque connecteur activé, puis attente ; un connecteur à la fois."""
+        while True:
+            for cid in self.enabled_ids():
+                if self.start(cid):
+                    while cid in self.running:
+                        await asyncio.sleep(1)
+            await asyncio.sleep(interval_hours * 3600)
+
+
+def build_app(service: Service, token: str) -> web.Application:
+    @web.middleware
+    async def auth(request: web.Request, handler):
+        given = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        if not token or not hmac.compare_digest(given, token):
+            raise web.HTTPUnauthorized(text="jeton invalide")
+        return await handler(request)
+
+    def connector_or_404(request: web.Request) -> type[Connector]:
+        cls = CONNECTORS.get(request.match_info["id"])
+        if cls is None:
+            raise web.HTTPNotFound(text="connecteur inconnu")
+        return cls
+
+    async def list_connectors(request: web.Request) -> web.Response:
+        return web.json_response([service.describe(c) for c in CONNECTORS.values()])
+
+    async def put_credentials(request: web.Request) -> web.Response:
+        cls = connector_or_404(request)
+        body = await request.json()
+        unknown = set(body) - set(cls.credentials)
+        if unknown:
+            raise web.HTTPBadRequest(text=f"clés inconnues : {sorted(unknown)}")
+        service.vault.set_credentials(cls.id, {k: str(v) for k, v in body.items()})
+        return web.json_response(service.describe(cls))
+
+    async def put_enabled(request: web.Request) -> web.Response:
+        cls = connector_or_404(request)
+        body = await request.json()
+        if not isinstance(body.get("enabled"), bool):
+            raise web.HTTPBadRequest(text="enabled doit valoir true ou false")
+        service.vault.set_enabled(cls.id, body["enabled"])
+        return web.json_response(service.describe(cls))
+
+    async def post_run(request: web.Request) -> web.Response:
+        cls = connector_or_404(request)
+        if not service.vault.configured(cls.id, cls.credentials):
+            raise web.HTTPConflict(text="identifiants manquants")
+        if not service.start(cls.id):
+            raise web.HTTPConflict(text="un passage est déjà en cours")
+        return web.json_response(service.describe(cls), status=202)
+
+    async def post_code(request: web.Request) -> web.Response:
+        cls = connector_or_404(request)
+        body = await request.json()
+        code = str(body.get("code", "")).strip()
+        if not code:
+            raise web.HTTPBadRequest(text="code vide")
+        if not service.broker.submit(cls.id, code):
+            raise web.HTTPConflict(text="aucun code attendu pour ce connecteur")
+        return web.json_response({"accepted": True})
+
+    app = web.Application(middlewares=[auth])
+    app.router.add_get("/api/connectors", list_connectors)
+    app.router.add_put("/api/connectors/{id}/credentials", put_credentials)
+    app.router.add_put("/api/connectors/{id}/enabled", put_enabled)
+    app.router.add_post("/api/connectors/{id}/run", post_run)
+    app.router.add_post("/api/connectors/{id}/code", post_code)
+    return app
