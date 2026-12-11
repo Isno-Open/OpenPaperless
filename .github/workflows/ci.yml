@@ -26,7 +26,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: pip install pytest-homeassistant-custom-component==0.13.316 jsonschema ruff
+      # La carte se sert par le composant frontend de HA, qui exige ce paquet (absent des
+      # dépendances de pytest-homeassistant-custom-component). Version des contraintes de HA.
+      - run: pip install pytest-homeassistant-custom-component==0.13.316 home-assistant-frontend==20260128.6 jsonschema ruff
       - name: Style (ruff)
         run: ruff check custom_components tests_ha && ruff format --check custom_components tests_ha
       - name: Essais dans un Home Assistant de test
