@@ -133,11 +133,16 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
 
     dashboard = hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL]
     config = await dashboard.async_load(False)
-    assert [v["path"] for v in config["views"]] == ["vue", "mois", "fournisseurs"]
+    paths = [v["path"] for v in config["views"]]
+    assert paths[:3] == ["vue", "mois", "fournisseurs"] and len(paths) == 3 + 13  # une sous-page par mois
+    november = next(v for v in config["views"] if v["path"] == "mois-2026-11")
+    assert november["subview"] and "2026-11" in november["cards"][0]["content"]
+    assert 'href="/openpaperless-factures/mois-{{ m.cle }}"' in config["views"][1]["cards"][0]["content"]
     assert [c["title"] for c in config["views"][2]["cards"]] == ["Free", "Bouygues Telecom"]
     table = lists["tableau"]
     assert table["fournisseurs"] == ["Free"] and table["mois"][1]["libelle"] == "nov. 2026"
     assert "authSig=" in table["mois"][1]["cellules"]["Free"][0]["pdf"]
+    assert table["mois"][1]["cle"] == "2026-11" and [r["numero"] for r in table["mois"][1]["documents"]] == ["F1"]
     calendar = next(c for c in config["views"][0]["cards"] if c["type"] == "calendar")
     assert len(calendar["entities"]) == 2  # un calendrier par fournisseur
 

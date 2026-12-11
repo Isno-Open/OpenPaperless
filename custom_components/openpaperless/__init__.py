@@ -11,12 +11,14 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 
 from .api import OpenPaperlessApi
 from .const import CONF_DASHBOARD, CONF_TOKEN, CONF_URL, DOMAIN
 from .coordinator import OpenPaperlessCoordinator
 from .dashboard import async_remove_dashboard, async_update_dashboard
 from .history import statistic_id
+from .model import month_key, month_label, month_starts
 from .view import DocumentView
 
 PLATFORMS = [Platform.SENSOR, Platform.BUTTON, Platform.TEXT, Platform.CALENDAR, Platform.SWITCH]
@@ -44,7 +46,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: OpenPaperlessConfigEntry
             providers = [(cid, c["name"]) for cid, c in snap.connectors.items()]
             with_documents = sorted({d.connector for d in snap.documents})
             hass.async_create_task(
-                async_update_dashboard(hass, entry.entry_id, providers, [statistic_id(c) for c in with_documents])
+                async_update_dashboard(
+                    hass,
+                    entry.entry_id,
+                    providers,
+                    [statistic_id(c) for c in with_documents],
+                    [(month_key(s), month_label(s)) for s in month_starts(dt_util.now().date())],
+                )
             )
 
         entry.async_on_unload(coordinator.async_add_listener(refresh_dashboard))

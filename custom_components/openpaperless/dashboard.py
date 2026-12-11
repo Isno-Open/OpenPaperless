@@ -18,6 +18,9 @@ from .const import DASHBOARD_ICON, DASHBOARD_ID, DASHBOARD_URL, DOMAIN, STATISTI
 from .entity import SUMMARY_DEVICE
 
 TITLE = "Factures"
+TABLE_VIEW = "mois"
+MONTH_VIEW = "mois-"
+"""Sous-page d'un mois : « mois-2026-12 »."""
 
 # Tableaux lus dans les attributs du capteur « Dépenses du mois ». En HTML et non en Markdown :
 # un tableau Markdown garde sa largeur naturelle et reste collé à gauche de la carte, alors que
@@ -68,29 +71,83 @@ Aucune dépense ce mois-ci.
 {%- endif -%}"""
 )
 
-# Tableau croisé : une ligne par mois, une colonne par fournisseur ; chaque montant ouvre son PDF.
-# « ≈ » : facture attendue ce mois-ci et pas encore arrivée, à son montant habituel.
-TABLE_MD = (
-    """{%- set t = state_attr('ENTITY', 'tableau') -%}
-{%- if t -%}
-<table width="100%"><tr><th align="left">Mois</th>{% for f in t.fournisseurs %}<th align="right">{{ f }}</th>{% endfor %}<th align="right">Total</th>{% if t.locatif %}<th align="right">Locatif</th>{% endif %}</tr>
-{%- for m in t.mois %}
-<tr><td>{{ m.libelle }}</td>{% for f in t.fournisseurs %}<td align="right">{% for x in m.cellules.get(f, []) %}{% if not loop.first %}<br>{% endif %}{% if x.pdf %}<a href="{{ x.pdf }}" target="_blank">"""
+# Tableau croisé : une ligne par fournisseur, une colonne par mois (le plus récent à gauche),
+# comme un tableau de budget. Le nom d'un mois et son total ouvrent la page de ce mois ;
+# chaque montant ouvre son PDF. « ≈ » : facture attendue ce mois-ci, à son montant habituel.
+CELL = (
+    """{% for x in m.cellules.get(f, []) %}{% if not loop.first %}<br>{% endif %}{% if x.pdf %}<a href="{{ x.pdf }}" target="_blank">"""
     + money("x.montant")
     + """</a>{% else %}"""
     + money("x.montant")
     + """{% endif %}{% endfor %}{% if f in m.prevu %}<i>≈ """
     + money("m.prevu[f]")
-    + """</i>{% endif %}</td>{% endfor %}<td align="right"><b>"""
-    + money("m.total")
-    + """</b>{% if m.prevision is not none %}<br><i>≈ """
-    + money("m.prevision")
-    + """</i>{% endif %}</td>{% if t.locatif %}<td align="right">{% if m.locatif %}"""
-    + money("m.locatif")
-    + """{% endif %}</td>{% endif %}</tr>
+    + """</i>{% endif %}"""
+)
+TABLE_MD = (
+    """{%- set t = state_attr('ENTITY', 'tableau') -%}
+{%- if t -%}
+<table width="100%"><tr><th align="left">Fournisseur</th>{% for m in t.mois %}<th align="right"><a href="MONTH_PATH{{ m.cle }}">{{ m.libelle }}</a></th>{% endfor %}</tr>
+{%- for f in t.fournisseurs %}
+<tr><td>{{ f }}</td>{% for m in t.mois %}<td align="right">"""
+    + CELL
+    + """</td>{% endfor %}</tr>
 {%- endfor %}
+<tr><th align="left">Total</th>{% for m in t.mois %}<td align="right"><a href="MONTH_PATH{{ m.cle }}"><b>"""
+    + money("m.total")
+    + """</b></a>{% if m.prevision is not none %}<br><i>≈ """
+    + money("m.prevision")
+    + """</i>{% endif %}</td>{% endfor %}</tr>
+{%- if t.locatif %}
+<tr><th align="left">Locatif</th>{% for m in t.mois %}<td align="right">{% if m.locatif %}"""
+    + money("m.locatif")
+    + """{% endif %}</td>{% endfor %}</tr>
+{%- endif %}
 </table>
-<i>≈ : facture attendue ce mois-ci et pas encore arrivée, à son montant habituel.</i>
+<i>Un mois ou son total ouvre le détail du mois. ≈ : facture attendue ce mois-ci et pas encore arrivée, à son montant habituel.</i>
+{%- endif -%}"""
+)
+
+
+# Sous-page d'un mois : toutes ses factures, son total, le locatif et la prévision.
+MONTH_MD = (
+    """{%- set m = (state_attr('ENTITY', 'tableau') or {}).get('mois', []) | selectattr('cle', 'eq', 'KEY') | first -%}
+{%- if m -%}
+<table width="100%"><tr><th align="left">Date</th><th align="left">Fournisseur</th><th align="right">Montant</th><th align="left">Échéance</th><th></th></tr>
+{%- for r in m.documents if not r.locatif %}
+<tr><td>{{ as_timestamp(r.date) | timestamp_custom('%d/%m') }}</td><td>{{ r.fournisseur }}</td><td align="right">{% if r.montant is not none %}"""
+    + money("r.montant")
+    + """{% endif %}</td><td>{% if r.echeance %}{{ as_timestamp(r.echeance) | timestamp_custom('%d/%m') }}{% endif %}</td><td align="right">"""
+    + PDF_LINK
+    + """</td></tr>
+{%- endfor %}
+{%- for f, x in m.prevu.items() %}
+<tr><td></td><td>{{ f }}</td><td align="right"><i>≈ """
+    + money("x")
+    + """</i></td><td><i>attendue</i></td><td></td></tr>
+{%- endfor %}
+<tr><th align="left" colspan="2">Total</th><th align="right">"""
+    + money("m.total")
+    + """</th><th align="left" colspan="2">{% if m.prevision is not none %}<i>≈ """
+    + money("m.prevision")
+    + """ prévus</i>{% endif %}</th></tr>
+</table>
+{%- for r in m.documents if r.locatif %}
+{%- if loop.first %}
+
+<b>Locatif</b>
+<table width="100%">
+{%- endif %}
+<tr><td>{{ as_timestamp(r.date) | timestamp_custom('%d/%m') }}</td><td>{{ r.fournisseur }}</td><td align="right">"""
+    + money("r.montant")
+    + """</td><td align="right">"""
+    + PDF_LINK
+    + """</td></tr>
+{%- if loop.last %}
+</table>
+{%- endif %}
+{%- endfor %}
+{%- else -%}
+Ce mois n'est plus dans le tableau.
 {%- endif -%}"""
 )
 
@@ -119,8 +176,16 @@ SUMMARY_LABELS = (
 )
 
 
-def build_config(entities: dict[tuple[str, str], str], providers: list[tuple[str, str]], statistics: list[str]) -> dict:
+def build_config(
+    entities: dict[tuple[str, str], str],
+    providers: list[tuple[str, str]],
+    statistics: list[str],
+    months: list[tuple[str, str]] = (),
+) -> dict:
     """La configuration du tableau de bord. `entities` : (appareil, clé) → entity_id.
+
+    `months` : (clé « 2026-12 », libellé) des mois du tableau croisé ; chacun a sa sous-page,
+    que son nom et son total ouvrent.
 
     Fonction pure : la forme de chaque carte de fournisseur est la même, seul le contenu change.
     """
@@ -192,12 +257,29 @@ def build_config(entities: dict[tuple[str, str], str], providers: list[tuple[str
             {"title": "Vue d'ensemble", "path": "vue", "icon": "mdi:cash-multiple", "cards": overview},
             {
                 "title": "Mois par mois",
-                "path": "mois",
+                "path": TABLE_VIEW,
                 "icon": "mdi:table",
                 "type": "panel",
-                "cards": [{"type": "markdown", "content": TABLE_MD.replace("ENTITY", lists)}],
+                "cards": [
+                    {
+                        "type": "markdown",
+                        "content": TABLE_MD.replace("ENTITY", lists).replace(
+                            "MONTH_PATH", f"/{DASHBOARD_URL}/{MONTH_VIEW}"
+                        ),
+                    }
+                ],
             },
             {"title": "Fournisseurs", "path": "fournisseurs", "icon": "mdi:domain", "cards": cards},
+            *(
+                {
+                    "title": label.capitalize(),
+                    "path": f"{MONTH_VIEW}{key}",
+                    "subview": True,
+                    "back_path": f"/{DASHBOARD_URL}/{TABLE_VIEW}",
+                    "cards": [{"type": "markdown", "content": MONTH_MD.replace("ENTITY", lists).replace("KEY", key)}],
+                }
+                for key, label in months
+            ),
         ],
     }
 
@@ -221,7 +303,11 @@ def _dashboard(hass: HomeAssistant) -> LovelaceStorage:
 
 
 async def async_update_dashboard(
-    hass: HomeAssistant, entry_id: str, providers: list[tuple[str, str]], statistics: list[str]
+    hass: HomeAssistant,
+    entry_id: str,
+    providers: list[tuple[str, str]],
+    statistics: list[str],
+    months: list[tuple[str, str]],
 ) -> None:
     registry = er.async_get(hass)
     prefix = f"{entry_id}_"
@@ -231,7 +317,7 @@ async def async_update_dashboard(
         # « _ » (« eau-idf »), la clé peut en avoir (« last_amount ») : on coupe au premier.
         device, _, key = ent.unique_id.removeprefix(prefix).partition("_")
         entities[(device, key)] = ent.entity_id
-    config = build_config(entities, providers, statistics)
+    config = build_config(entities, providers, statistics, months)
     dashboard = _dashboard(hass)
     try:
         current = await dashboard.async_load(False)

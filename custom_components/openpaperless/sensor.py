@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import CURRENCY, ConnectorStatus
+from .const import CURRENCY, ConnectorStatus, Flow
 from .coordinator import OpenPaperlessCoordinator, Snapshot
 from .entity import SUMMARY_DEVICE, OpenPaperlessEntity
 from .model import Document, Expected, MonthRow, connector_status, latest, month_expenses, month_table, to_pay
@@ -184,7 +184,9 @@ class OpenPaperlessSummarySensor(OpenPaperlessEntity, SensorEntity):
             "locatif": any(r.rental for r in rows),
             "mois": [
                 {
+                    "cle": r.key,
                     "libelle": r.label,
+                    "documents": [{**row(d), "locatif": d.flow == Flow.income} for d in r.documents],
                     "cellules": {
                         p: [{"montant": d.amount, "pdf": row(d)["pdf"]} for d in docs] for p, docs in r.cells.items()
                     },
