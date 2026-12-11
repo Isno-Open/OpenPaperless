@@ -62,7 +62,7 @@ async def run_once(args: argparse.Namespace) -> int:
         browser = await p.chromium.launch(headless=True)
         for cid in enabled:
             cls = CONNECTORS[cid]
-            connector = cls(credentials(cid, cls.credentials), screenshots_dir(env("SCREENSHOTS"), cid))
+            connector = cls(credentials(cid, cls.credentials + cls.obtained), screenshots_dir(env("SCREENSHOTS"), cid))
             r = await run_connector(browser, connector, state, paperless, ha, args.limit)
             failures += r.error is not None
             print(
