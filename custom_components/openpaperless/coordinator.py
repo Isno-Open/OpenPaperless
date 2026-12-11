@@ -101,13 +101,15 @@ class OpenPaperlessCoordinator(DataUpdateCoordinator[Snapshot]):
         prompts = dict(self._prompts)
         for cid, c in snap.connectors.items():
             prompt = c.get("code_prompt")
-            if prompt and prompt != self._prompts.get(cid):
+            # Une demande se reconnaît à son identifiant : le texte se répète d'une demande à l'autre.
+            request = c.get("code_request") or prompt
+            if prompt and request != self._prompts.get(cid):
                 self.hass.bus.async_fire(
                     EVENT_CODE_REQUESTED, {"connector": cid, "provider": c["name"], "prompt": prompt}
                 )
                 if options.get(CONF_NOTIFY_CODE, True):
                     await notify(self.hass, self.notify_choice, [], code_for=(c["name"], prompt))
-            prompts[cid] = prompt
+            prompts[cid] = request if prompt else None
         seen = {d.key for d in snap.documents}
         if seen != self._seen or prompts != self._prompts:
             self._seen, self._prompts = seen, prompts

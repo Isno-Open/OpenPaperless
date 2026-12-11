@@ -38,6 +38,11 @@ class TaskStatus(StrEnum):
     failure = "FAILURE"
 
 
+class StillProcessing(TimeoutError):
+    """Le PDF a été remis à Paperless, qui ne l'a pas fini dans le délai : il le créera
+    sans doute quand même. Ce document-là est le nôtre, même vu plus tard en doublon."""
+
+
 class DocumentGone(Exception):
     """Le document n'existe plus dans Paperless (supprimé par l'utilisateur) : rien à corriger."""
 
@@ -183,4 +188,4 @@ class Paperless:
                     return Uploaded(document_id=int(m.group(1)) if m else None, duplicate=True)
                 raise RuntimeError(f"Paperless a refusé le document : {task.get('result')}")
             await asyncio.sleep(TASK_POLL_SECONDS)
-        raise TimeoutError(f"Paperless n'a pas fini d'analyser le document (tâche {task_id})")
+        raise StillProcessing(f"Paperless n'a pas fini d'analyser le document (tâche {task_id})")
