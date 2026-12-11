@@ -18,7 +18,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar
 
-from playwright.async_api import Page
+from playwright.async_api import Frame, Page
 from pypdf import PdfReader
 
 
@@ -99,6 +99,14 @@ class Classification:
 
     def to_dict(self) -> dict:
         return {k: (list(v) if isinstance(v, tuple) else v) for k, v in self.__dict__.items()}
+
+
+# Libellés des cases qui font garder la session plus longtemps, relevés sur les sites :
+# Citya « Faire confiance à cet appareil pendant 14 jours ».
+TRUST_DEVICE = re.compile(
+    r"confiance à cet (appareil|équipement)|se souvenir de moi|rester connecté|mémoriser (cet|mon) appareil|remember me",
+    re.IGNORECASE,
+)
 
 
 class LoginError(RuntimeError):
@@ -219,6 +227,27 @@ class Connector(ABC):
         if self._ask_code is None:
             raise CodeRequired(f"{self.id} : {prompt}")
         return await self._ask_code(prompt)
+
+    async def trust_device(self, where: Page | Frame) -> bool:
+        """Coche « faire confiance à cet appareil » (ou « se souvenir de moi ») si le site le propose.
+
+        Règle commune à tous les connecteurs : un code demandé une fois doit servir le plus
+        longtemps possible, la session gardée ne vaut que ce que le site accepte de retenir.
+        Rend True si une case a été trouvée.
+        """
+        box = where.get_by_label(TRUST_DEVICE)
+        if not await box.count():
+            # Case sans étiquette reliée : celle dont le bloc porte le texte.
+            box = (
+                where.locator(":is(div, p, li, span, label):has(> input[type=checkbox])")
+                .filter(has_text=TRUST_DEVICE)
+                .locator("input[type=checkbox]")
+            )
+        if not await box.count():
+            return False
+        if not await box.first.is_checked():
+            await box.first.check()
+        return True
 
     async def shot(self, page: Page, step: str) -> None:
         """Capture d'écran d'une étape, pour la documentation. Sans dossier, ne fait rien."""

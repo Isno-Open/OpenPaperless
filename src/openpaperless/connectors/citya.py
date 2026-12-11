@@ -92,10 +92,7 @@ class Citya(Connector):
         if CODE_PAGE.search(page.url):
             await self.shot(page, "code")
             code = await self.code(PROMPT)
-            # « Faire confiance à cet appareil » (14 jours) : la session gardée dure d'autant.
-            trust = page.locator("input[type=checkbox]")
-            if await trust.count() and not await trust.first.is_checked():
-                await trust.first.check()
+            await self.trust_device(page)  # 14 jours sans nouveau code
             # Six cases d'un chiffre, une par chiffre. La case à cocher n'en est pas une : depuis
             # qu'elle existe, cliquer le premier champ venu tapait le code dans le vide (2026-12-11).
             boxes = page.locator(CODE_BOXES)
