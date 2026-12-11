@@ -231,3 +231,24 @@ async def test_api_summary_lists_every_document(aiohttp_client, tmp_path):
         }
     ]
     assert {"month_total", "due_30d", "next_amount", "attributes"} <= body.keys()
+
+
+async def test_api_pdf_only_for_documents_this_service_deposited(aiohttp_client, tmp_path):
+    from datetime import date
+
+    from openpaperless.connector import Invoice
+
+    class Library:
+        async def download(self, document_id):
+            return b"%PDF-" + str(document_id).encode()
+
+    service = make_service(tmp_path, None)
+    service.uploader = Library()
+    service.state.remember("free", Invoice("F1", date(2026, 12, 2), "u"), 42)
+    client = await aiohttp_client(build_app(service, TOKEN))
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    assert (await client.get("/api/documents/42/pdf")).status == 401
+    r = await client.get("/api/documents/42/pdf", headers=auth)
+    assert r.status == 200 and r.content_type == "application/pdf" and await r.read() == b"%PDF-42"
+    assert (await client.get("/api/documents/43/pdf", headers=auth)).status == 404  # pas déposé ici
+    assert (await client.get("/api/documents/abc/pdf", headers=auth)).status == 404

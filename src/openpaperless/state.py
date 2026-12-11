@@ -126,6 +126,11 @@ class State:
         )
         return {r[0]: (date.fromisoformat(r[1]), Decimal(r[2])) for r in rows}
 
+    def deposited(self, document_id: int) -> bool:
+        """Ce document Paperless a-t-il été déposé par ce service ? Seuls ceux-là se relaient."""
+        row = self.db.execute("select 1 from uploaded where document_id = ?", (document_id,)).fetchone()
+        return row is not None
+
     def documents(self, connector: str) -> list[tuple[str, date, date | None, Decimal | None, int | None]]:
         """(numéro, date, échéance, montant, id Paperless) de chaque document déposé : date exacte du PDF."""
         rows = self.db.execute(
