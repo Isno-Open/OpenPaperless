@@ -14,7 +14,6 @@ from .api import AuthError, OpenPaperlessApi, OpenPaperlessError
 from .const import (
     CONF_DASHBOARD,
     CONF_NOTIFY_CODE,
-    CONF_NOTIFY_NEW_INVOICE,
     CONF_NOTIFY_TARGETS,
     CONF_TOKEN,
     CONF_URL,
@@ -72,7 +71,6 @@ class OpenPaperlessOptionsFlow(OptionsFlow):
         services = sorted(self.hass.services.async_services_for_domain("notify"))
         schema = vol.Schema(
             {
-                vol.Optional(CONF_NOTIFY_NEW_INVOICE, default=options.get(CONF_NOTIFY_NEW_INVOICE, False)): bool,
                 vol.Optional(CONF_NOTIFY_CODE, default=options.get(CONF_NOTIFY_CODE, True)): bool,
                 vol.Optional(
                     CONF_NOTIFY_TARGETS, default=options.get(CONF_NOTIFY_TARGETS, [])

@@ -141,8 +141,11 @@ def build_config(entities: dict[tuple[str, str], str], providers: list[tuple[str
         },
         {"type": "markdown", "title": "Mois par mois", "content": MONTHS_MD.replace("ENTITY", lists)},
     ]
-    if cal := e(SUMMARY_DEVICE, "calendar"):
-        overview.append({"type": "calendar", "title": "Échéances", "entities": [cal], "initial_view": "dayGridMonth"})
+    # Un calendrier par fournisseur : une couleur chacun, et chacun se masque.
+    if calendars := [x for cid, _ in providers if (x := e(cid, "calendar"))]:
+        overview.append(
+            {"type": "calendar", "title": "Échéances", "entities": calendars, "initial_view": "dayGridMonth"}
+        )
     cards = [
         {
             "type": "entities",
@@ -158,6 +161,8 @@ def build_config(entities: dict[tuple[str, str], str], providers: list[tuple[str
                         "last_due",
                         "total_12m",
                         "last_run",
+                        "next_check",
+                        "notify_new",
                         "fetch",
                         "code",
                     )

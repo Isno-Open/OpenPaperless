@@ -70,6 +70,11 @@ CONNECTOR_SENSORS = (
         key="documents", native_unit_of_measurement="documents", value=lambda s, c: s.connectors[c].get("invoices")
     ),
     ConnectorSensor(key="last_run", device_class=SensorDeviceClass.TIMESTAMP, value=_last_run),
+    ConnectorSensor(
+        key="next_check",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value=lambda s, c: (v := s.connectors[c].get("next_check")) and dt_util.parse_datetime(v),
+    ),
 )
 
 SUMMARY_SENSORS = (

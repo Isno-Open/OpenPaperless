@@ -23,7 +23,6 @@
       "init": {
         "title": "Notifications and dashboard",
         "data": {
-          "notify_new_invoice": "Notify each new invoice",
           "notify_code": "Notify when a site asks for a code",
           "notify_targets": "Send to (phones); empty = Home Assistant notification",
           "dashboard": "Create and maintain the “Invoices” dashboard"
@@ -80,6 +79,9 @@
       },
       "income_month": {
         "name": "Income this month"
+      },
+      "next_check": {
+        "name": "Next check"
       }
     },
     "button": {
@@ -95,6 +97,11 @@
     "calendar": {
       "calendar": {
         "name": "Due dates"
+      }
+    },
+    "switch": {
+      "notify_new": {
+        "name": "Notify new invoices"
       }
     }
   }
