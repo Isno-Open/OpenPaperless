@@ -25,7 +25,8 @@ COOKIES_REFUSE = "Continuer sans accepter"
 SMS_CHOICE = re.compile(r"^0\d ")  # le numéro masqué « 06 ** ** ** 88 »
 SEND_CODE = re.compile("Recevoir le code")
 PROMPT = "Code Bouygues Telecom reçu par SMS :"
-SUBMIT_CODE = re.compile("Valider|Continuer|Confirmer")
+SUBMIT_CODE = re.compile("Valider|Confirmer")
+CONTINUE = re.compile("^Continuer$")
 WAIT_MS = 7_000
 CODE_WAIT_MS = 30_000
 POLL_MS = 1_000
@@ -78,8 +79,14 @@ class Bouygues(Connector):
             await page.keyboard.press("Enter")
         for _ in range(CODE_WAIT_MS // POLL_MS):
             await page.wait_for_timeout(POLL_MS)
-            if login_frame(page) is None:
+            frame = login_frame(page)
+            if frame is None:
                 return
+            # Code accepté : « C'est parfait, votre équipement est bien enregistré », puis un
+            # bouton « Continuer » qu'il faut cliquer (relevé le 2026-12-11).
+            done = frame.locator("button, a, [role=button]").filter(has_text=CONTINUE)
+            if await done.count():
+                await done.first.click()
         await self.shot(page, "code-refuse")
         # Ce que le cadre affiche dit pourquoi (code faux, expiré, trop d'essais).
         frame = login_frame(page)
