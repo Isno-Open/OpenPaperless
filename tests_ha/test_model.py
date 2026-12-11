@@ -114,3 +114,15 @@ def test_month_table_crosses_months_and_providers_and_forecasts_this_month():
     assert (dec.expenses, dec.forecast) == (43.66, 611.19)
     assert (nov.expenses, nov.rental, nov.expected) == (619.07, 283.19, {})
     assert "Afedim" not in providers
+
+
+def test_notify_choices_and_targets():
+    from custom_components.openpaperless.notifications import ALL_PHONES, HOME_ASSISTANT, choices, phones, targets
+
+    known = phones(["persistent_notification", "mobile_app_pixel_8", "mobile_app_tablette_salon", "notify"])
+    assert known == {"Pixel 8": "mobile_app_pixel_8", "Tablette salon": "mobile_app_tablette_salon"}
+    assert choices(known) == [HOME_ASSISTANT, "Pixel 8", "Tablette salon", ALL_PHONES]
+    assert choices({"Pixel 8": "mobile_app_pixel_8"}) == [HOME_ASSISTANT, "Pixel 8"]  # « tous » inutile pour un seul
+    assert targets("Pixel 8", known) == ["mobile_app_pixel_8"]
+    assert sorted(targets(ALL_PHONES, known)) == ["mobile_app_pixel_8", "mobile_app_tablette_salon"]
+    assert targets(HOME_ASSISTANT, known) == [] and targets("Ancien tel", known) == []  # disparu : la cloche

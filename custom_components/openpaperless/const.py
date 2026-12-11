@@ -9,7 +9,6 @@ DOMAIN = "openpaperless"
 
 CONF_URL = "url"
 CONF_TOKEN = "token"
-CONF_NOTIFY_TARGETS = "notify_targets"
 CONF_NOTIFY_CODE = "notify_code"
 CONF_DASHBOARD = "dashboard"
 

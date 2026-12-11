@@ -21,7 +21,7 @@ from .history import statistic_id
 from .model import month_key, month_label, month_starts
 from .view import DocumentView
 
-PLATFORMS = [Platform.SENSOR, Platform.BUTTON, Platform.TEXT, Platform.CALENDAR, Platform.SWITCH]
+PLATFORMS = [Platform.SENSOR, Platform.BUTTON, Platform.TEXT, Platform.CALENDAR, Platform.SWITCH, Platform.SELECT]
 
 type OpenPaperlessConfigEntry = ConfigEntry[OpenPaperlessCoordinator]
 

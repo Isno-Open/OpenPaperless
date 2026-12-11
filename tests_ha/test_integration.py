@@ -148,7 +148,7 @@ async def test_sensors_calendar_and_dashboard(hass, aioclient_mock):
     november = next(v for v in config["views"] if v["path"] == "mois-2026-11")
     assert november["subview"] and "2026-11" in november["cards"][0]["content"]
     assert 'href="/openpaperless-factures/mois-{{ m.cle }}"' in config["views"][1]["cards"][0]["content"]
-    assert [c["title"] for c in config["views"][2]["cards"]] == ["Free", "Bouygues Telecom"]
+    assert [c["title"] for c in config["views"][2]["cards"]] == ["Notifications", "Free", "Bouygues Telecom"]
     table = lists["tableau"]
     assert table["liens"] == {"Free": "https://subscribe.free.fr/login/"}  # Bouygues n'en déclare pas ici
     assert table["fournisseurs"] == ["Free"] and table["mois"][1]["libelle"] == "nov. 2026"
@@ -205,3 +205,19 @@ async def test_no_notification_when_the_provider_switch_is_off(hass, aioclient_m
 
     assert [e.data["number"] for e in events] == ["F2"]  # l'événement part toujours, pour les automatisations
     assert not any("20,98" in n["message"] for n in _async_get_or_create_notifications(hass).values())
+
+
+async def test_notification_goes_to_the_phone_chosen_in_the_dashboard(hass, aioclient_mock):
+    sent = []
+    hass.services.async_register("notify", "mobile_app_pixel_8", lambda call: sent.append(call.data))
+    entry = await setup(hass, aioclient_mock, [document("F1", "2026-11-02", 49.99)])
+    select = entity(hass, "factures", "notify_target", "select")
+    assert hass.states.get(select).attributes["options"] == ["Home Assistant", "Pixel 8"]
+    await hass.services.async_call("select", "select_option", {"entity_id": select, "option": "Pixel 8"}, blocking=True)
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": entity(hass, "free", "notify_new", "switch")}, blocking=True
+    )
+    mock_service(aioclient_mock, [document("F1", "2026-11-02", 49.99), document("F2", "2026-12-02", 20.98)])
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert [d["title"] for d in sent] == ["Nouvelle facture"] and "20,98" in sent[0]["message"]
