@@ -331,3 +331,22 @@ def test_only_connectors_due_are_run(tmp_path):
     assert described["expected"] == {"date": "2027-01-02", "amount": 1.0}
     assert described["portal"] == CONNECTORS["free"].portal
     assert service.expected("ovh") is None
+    assert described["next_check"] is not None
+    assert service.describe(CONNECTORS["ovh"])["next_check"] is None  # désactivé : aucun passage prévu
+    assert service.describe(CONNECTORS["engie"])["next_check"] is None  # sans identifiants : non plus
+
+
+def test_a_run_that_cannot_even_start_is_recorded_as_failed(tmp_path):
+    """Navigateur qui ne démarre pas, coffre illisible : l'échec se voit, et la reprise attend demain."""
+    from datetime import UTC, datetime
+
+    async def runner(cid):
+        raise RuntimeError("chromium : exécutable introuvable")
+
+    service = make_service(tmp_path, runner)
+    service.vault.set_credentials("ovh", {k: "x" for k in CONNECTORS["ovh"].credentials})
+    service.vault.set_enabled("ovh", True)
+    asyncio.run(service.tick(datetime.now(UTC)))
+    run = service.state.last_run("ovh")
+    assert run and not run["ok"] and "chromium" in run["message"]
+    assert service.due_ids(datetime.now(UTC)) == []  # pas relancé au quart d'heure suivant

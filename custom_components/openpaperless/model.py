@@ -187,7 +187,8 @@ def month_table(
         for d in sorted(mine, key=lambda d: d.issued):
             if d.flow == Flow.expense:
                 cells[d.provider].append(d)
-        billed = {d.connector for d in mine}
+        # Arrivée ce mois-ci, même sans montant lu : elle n'est plus « attendue ».
+        billed = {d.connector for d in documents if month_start(d.issued) == start}
         coming = {
             names[e.connector]: e.amount
             for e in expected

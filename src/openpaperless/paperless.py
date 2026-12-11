@@ -8,6 +8,7 @@ un utilisateur qui a renommé ou réglé quelque chose garde son réglage.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -89,7 +90,24 @@ class Paperless:
         self._ids[key] = obj_id
         return obj_id
 
+    async def existing(self, pdf: bytes) -> int | None:
+        """L'id d'un document que Paperless a déjà pour ce fichier, ou None.
+
+        Paperless-ngx v3 ne refuse plus un doublon : il en crée un second. On le lui demande
+        donc avant d'envoyer, par l'empreinte du fichier d'origine (SHA-256 en v3, MD5 pour
+        les documents venus de la v2). Cas réels : un dépôt dont l'analyse a dépassé le délai,
+        une facture déjà importée à la main.
+        """
+        for checksum in (hashlib.sha256(pdf).hexdigest(), hashlib.md5(pdf).hexdigest()):
+            r = await self.http.get("/api/documents/", params={"checksum__iexact": checksum, "fields": "id"})
+            r.raise_for_status()
+            if found := r.json().get("results"):
+                return int(found[0]["id"])
+        return None
+
     async def upload(self, connector: Connector, invoice: Invoice, pdf: bytes) -> Uploaded:
+        if (known := await self.existing(pdf)) is not None:
+            return Uploaded(document_id=known, duplicate=True)
         c = connector.classification
         correspondent = c.correspondent or await self._ensure("correspondents", connector.name)
         doc_type = c.document_type or await self._ensure(

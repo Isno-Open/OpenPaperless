@@ -170,3 +170,11 @@ def test_statistics_are_namespaced_by_entry():
 
     assert statistic_id("01ABC", "eau-idf") == "openpaperless:depenses_01abc_eau_idf"
     assert statistic_id("01ABC", None) != statistic_id("01XYZ", None)  # deux services, deux historiques
+
+
+def test_an_invoice_that_arrived_without_amount_is_no_longer_expected():
+    today = date(2026, 12, 11)
+    arrived = doc("F12", date(2026, 12, 2), None)
+    exp = [Expected("free", date(2026, 12, 2), 20.0)]
+    _, rows = month_table([arrived], exp, today)
+    assert rows[0].expected == {}
