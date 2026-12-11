@@ -18,6 +18,7 @@ avec le fournisseur, la date, le montant et le numéro déjà renseignés.
 | Afedim (propriétaire) | Logement | inventaire validé | comptes rendus de gérance, 2 ans | [afedim.md](docs/connectors/afedim.md) |
 | Citya (copropriétaire) | Logement | inventaire validé | appels de fonds depuis 2023 | [citya.md](docs/connectors/citya.md) |
 | Bouygues Telecom | Abonnements | inventaire validé (code SMS) | factures mensuelles depuis 2023 | [bouygues.md](docs/connectors/bouygues.md) |
+| Engie | Énergie et eau | en cours (code par courriel) | à venir | [engie.md](docs/connectors/engie.md) |
 
 **Validé** veut dire : éprouvé de bout en bout sur un vrai compte, de la connexion au
 document rangé dans Paperless. Un connecteur imite un navigateur sur le site du
