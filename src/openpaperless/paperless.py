@@ -109,15 +109,11 @@ class Paperless:
             data=data,
         )
         r.raise_for_status()
-        uploaded = await self._wait(r.json())
-        # Un doublon peut être un document déjà déposé dont les droits n'ont pas pu être posés
-        # (PATCH en échec au passage précédent) : on les pose sur le document existant.
-        if uploaded.document_id is not None and c.has_permissions:
-            # post_document ne prend ni propriétaire ni droits : ils se posent ensuite.
-            await self._set_permissions(uploaded.document_id, c)
-        return uploaded
+        return await self._wait(r.json())
 
-    async def _set_permissions(self, document_id: int, c) -> None:
+    async def set_permissions(self, document_id: int, connector: Connector) -> None:
+        """Propriétaire et droits choisis pour ce fournisseur : post_document ne les prend pas."""
+        c = connector.classification
         body: dict = {
             "set_permissions": {
                 "view": {"users": list(c.view_users), "groups": list(c.view_groups)},

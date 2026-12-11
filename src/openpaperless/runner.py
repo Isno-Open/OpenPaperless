@@ -21,6 +21,7 @@ log = logging.getLogger("openpaperless")
 
 class Uploader(Protocol):
     async def upload(self, connector: Connector, invoice: Invoice, pdf: bytes) -> Uploaded: ...
+    async def set_permissions(self, document_id: int, connector: Connector) -> None: ...
 
 
 class Publisher(Protocol):
@@ -68,7 +69,14 @@ async def run_connector(
             pdf = await connector.download(page, invoice)
             invoice = connector.enrich(invoice, pdf)
             enriched[invoice.number] = invoice
+            retry = state.permissions_pending(connector.id, invoice.number)
             up = await uploader.upload(connector, invoice, pdf)
+            # Droits posés sur un document que ce service vient de créer, ou qu'il avait créé
+            # sans réussir à les poser. Jamais sur un doublon venu d'ailleurs (import à la main,
+            # autre collecteur) : ce serait changer son propriétaire et retirer ses partages.
+            if up.document_id is not None and connector.classification.has_permissions and (not up.duplicate or retry):
+                state.mark_permissions_pending(connector.id, invoice.number)
+                await uploader.set_permissions(up.document_id, connector)
             state.remember(connector.id, invoice, up.document_id)
             report.duplicates += up.duplicate
             report.uploaded += not up.duplicate
@@ -93,9 +101,10 @@ def total(state: State, connector_id: str, invoices: list[Invoice]) -> Decimal:
     Un passage limité (--limit) n'a pas encore tout déposé : l'inventaire du site connaît
     déjà les montants récents, il ne faut pas publier un total qui les ignore.
     """
-    known = {n: v for n, v in state.amounts(connector_id).items()}
+    known = state.amounts(connector_id)
     for i in invoices:
-        if i.amount is not None:
+        # Seulement ce que l'état ignore : sa date vient du PDF, celle du site est souvent le 1er du mois.
+        if i.amount is not None and i.number not in known:
             known[i.number] = (i.issued, i.amount)
     return twelve_months_total(known.values(), datetime.now(UTC).date())
 
