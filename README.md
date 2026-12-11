@@ -60,7 +60,11 @@ appareil par la découverte automatique (dernière facture, échéance, total su
 
 ## Installation
 
-À côté de Paperless-ngx, dans son `docker-compose.yml` :
+**De A à Z**, de l'installation de Paperless-ngx jusqu'au panneau de Home Assistant :
+[docs/installation.md](docs/installation.md), avec un `docker-compose.yml` complet dans
+[deploy/](deploy/).
+
+En bref, à côté d'un Paperless-ngx existant, dans son `docker-compose.yml` :
 
 ```yaml
   openpaperless:

@@ -15,7 +15,8 @@
       "invalid_auth": "Token refused."
     },
     "abort": {
-      "already_configured": "This service is already configured."
+      "already_configured": "This service is already configured.",
+      "single_instance_allowed": "OpenPaperless is already set up: one service per Home Assistant."
     }
   },
   "options": {
