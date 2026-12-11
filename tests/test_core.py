@@ -308,3 +308,38 @@ def test_eau_idf_rows():
         ("0925000000000002", date(2026, 5, 4), Decimal("454.07")),
         ("0925000000000001", date(2025, 5, 1), Decimal("149.85")),
     ]
+
+
+def test_afedim_rows_and_pdf():
+    from openpaperless.connectors.afedim import Afedim, parse_pdf
+    from openpaperless.connectors.afedim import parse_rows as afedim_rows
+
+    base = "https://proprietaires.afedim-gestion.fr/fr/client/doc.html?action=view_doc&guid="
+    rows = afedim_rows(
+        [
+            {"href": base + "AAA", "text": "Compte-rendu de gérance\n19/11/2026\nTélécharger (20 Ko)"},
+            {"href": base + "BBB", "text": "Compte-rendu de gérance\n21/01/2025\nTélécharger (21 Ko)"},
+            {"href": base + "AAA", "text": "Compte-rendu de gérance\n19/11/2026\nTélécharger (20 Ko)"},  # page relue
+            {"href": "https://x/doc.html?action=view_doc", "text": "19/10/2026"},  # sans guid : ignoré
+        ]
+    )
+    assert [(r.number, r.issued) for r in rows] == [
+        ("CRG-2026-11-19", date(2026, 11, 19)),
+        ("CRG-2025-01-21", date(2025, 1, 21)),
+    ]
+    text = "Solde au 18/10/2026 0,00\nMontant reporté vers compte propriétaire 283,19\nSolde au 17/11/2026 1 283,19\n"
+    assert parse_pdf(text) == "1 283,19"
+    assert parse_pdf("rien") is None
+    assert Afedim.document_type == "Compte-rendu de gérance"
+
+
+def test_document_type_is_the_connectors():
+    from openpaperless.connectors.afedim import Afedim
+
+    seen: list[httpx.Request] = []
+    p = Paperless("http://p", "t", transport=paperless_mock(seen, {"status": "SUCCESS", "related_document": "1"}))
+    asyncio.run(
+        p.upload(Afedim({"login": "a", "password": "b"}), Invoice("CRG-2026-11-19", date(2026, 11, 19), "u"), b"%PDF")
+    )
+    created = {json.loads(r.content)["name"] for r in seen if r.method == "POST" and "post_document" not in r.url.path}
+    assert "Compte-rendu de gérance" in created and "Facture" not in created

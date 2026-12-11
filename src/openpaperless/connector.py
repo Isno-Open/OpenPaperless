@@ -123,6 +123,8 @@ class Connector(ABC):
     name: ClassVar[str]
     """Nom du correspondant dans Paperless et de l'appareil dans Home Assistant."""
     category: ClassVar[Category]
+    document_type: ClassVar[str] = "Facture"
+    """Type de document dans Paperless : une facture par défaut, autre chose s'il le faut."""
     credentials: ClassVar[tuple[str, ...]] = ("login", "password")
     """Ce que l'utilisateur saisit."""
     obtained: ClassVar[tuple[str, ...]] = ()
