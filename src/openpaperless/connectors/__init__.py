@@ -5,7 +5,8 @@ from .afedim import Afedim
 from .bouygues import Bouygues
 from .citya import Citya
 from .eau_idf import EauIdf
+from .engie import Engie
 from .free import Free
 from .ovh import Ovh
 
-CONNECTORS: dict[str, type[Connector]] = {c.id: c for c in (Free, Ovh, EauIdf, Afedim, Citya, Bouygues)}
+CONNECTORS: dict[str, type[Connector]] = {c.id: c for c in (Free, Ovh, EauIdf, Afedim, Citya, Bouygues, Engie)}
