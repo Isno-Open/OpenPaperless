@@ -37,6 +37,10 @@ create table if not exists pending_permissions (
     number    text not null,
     primary key (connector, number)
 );
+create table if not exists readings (
+    connector text primary key,
+    version   integer not null
+);
 create table if not exists runs (
     connector text primary key,
     at        text not null,
@@ -136,6 +140,15 @@ class State:
         self.db.execute(
             "update uploaded set amount = ? where connector = ? and number = ?", (str(amount), connector, number)
         )
+        self.db.commit()
+
+    def reading(self, connector: str) -> int:
+        """Version de lecture des PDF déjà déposés ; 1 pour ceux d'avant cette table."""
+        row = self.db.execute("select version from readings where connector = ?", (connector,)).fetchone()
+        return 1 if row is None else row[0]
+
+    def set_reading(self, connector: str, version: int) -> None:
+        self.db.execute("insert or replace into readings values (?, ?)", (connector, version))
         self.db.commit()
 
     def deposited(self, document_id: int) -> bool:

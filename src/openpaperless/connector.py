@@ -206,6 +206,9 @@ class Connector(ABC):
     """Type de document dans Paperless : une facture par défaut, autre chose s'il le faut."""
     flow: ClassVar[Flow] = Flow.expense
     """Une facture se paie ; un compte rendu de gérance rapporte. Le tableau de bord les sépare."""
+    reading: ClassVar[int] = 1
+    """Version de la lecture des PDF (`enrich`). À augmenter quand elle change : le service
+    relit alors depuis Paperless les documents déjà déposés et corrige leur montant."""
     credentials: ClassVar[tuple[str, ...]] = ("login", "password")
     """Ce que l'utilisateur saisit."""
     obtained: ClassVar[tuple[str, ...]] = ()

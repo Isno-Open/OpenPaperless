@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlparse
@@ -179,6 +180,9 @@ class FakeUploader:
         self.got.append(invoice.number)
         return Uploaded(document_id=len(self.got), duplicate=self.duplicate)
 
+    async def download(self, document_id):
+        return self.stored[document_id]
+
     async def correct(self, document_id, connector, invoice):
         self.corrected.append((document_id, invoice.amount, invoice.document_type, invoice.due))
 
@@ -229,6 +233,29 @@ def test_run_corrects_a_deposited_invoice_that_became_a_credit(tmp_path):
     assert state.amounts("fake")["A"][1] == Decimal("-10.33") and state.amounts("fake")["C"][1] == Decimal("20.00")
     asyncio.run(run_connector(FakeBrowser(), FakeConnector(site), state, up, None))
     assert len(up.corrected) == 1  # corrigé une fois
+
+
+class ReadConnector(FakeConnector):
+    reading = 2
+
+    def enrich(self, invoice, pdf):
+        return invoice if pdf.startswith(b"%PDF") else replace(invoice, amount=Decimal(pdf.decode()))
+
+
+def test_run_rereads_deposited_documents_once_when_the_reading_changes(tmp_path):
+    state, up = State(tmp_path / "s.sqlite"), FakeUploader()
+    state.remember("fake", Invoice("A", date(2026, 11, 19), "u", Decimal(0)), 7)
+    state.remember("fake", Invoice("B", date(2026, 10, 21), "u", Decimal("5.00")), 8)
+    up.stored = {7: b"283.19", 8: b"5.00"}
+    asyncio.run(run_connector(FakeBrowser(), ReadConnector([]), state, up, None))
+    assert [(d, a) for d, a, _, _ in up.corrected] == [(7, Decimal("283.19"))]  # B n'a pas changé
+    assert state.amounts("fake")["A"][1] == Decimal("283.19") and state.reading("fake") == 2
+    asyncio.run(run_connector(FakeBrowser(), ReadConnector([]), state, up, None))
+    assert len(up.corrected) == 1  # relu une seule fois
+    fresh = State(tmp_path / "neuf.sqlite")
+    up.stored[1] = b"9.99"  # si le dépôt neuf était relu, son montant changerait
+    asyncio.run(run_connector(FakeBrowser(), ReadConnector([Invoice("C", date(2026, 12, 1), "u")]), fresh, up, None))
+    assert fresh.reading("fake") == 2 and len(up.corrected) == 1  # une installation neuve ne relit pas ses dépôts
 
 
 def test_paperless_correct_sends_all_fields_and_type():
@@ -373,8 +400,15 @@ def test_afedim_rows_and_pdf():
         ]
     )
     assert len(same_day) == 2  # deux comptes rendus du même jour ne s'écrasent pas
-    text = "Solde au 18/10/2026 0,00\nMontant reporté vers compte propriétaire 283,19\nSolde au 17/11/2026 1 283,19\n"
+    # Texte réel (2026-11) : le compte propriétaire, puis le détail du mandat soldé à 0,00.
+    text = (
+        "COMPTE PROPRIETAIRE - P0029628\nSolde au 18/10/2026 0,00\n039218 Montant reporté du mandat vers"
+        " compte propriétaire de la période 1 283,19\nSolde au 17/11/2026 1 283,19\nNous vous prions de trouver\n"
+        "COMPTE MANDAT N° 039218\nSolde au 18/10/2026 0,00\n17/11/2026 Montant reporté 1 283,19\n"
+        "Solde au 17/11/2026 0,00\n"
+    )
     assert parse_pdf(text) == "1 283,19"
+    assert parse_pdf("Solde au 17/11/2026 0,00") is None  # hors compte propriétaire : on ne devine pas
     assert parse_pdf("rien") is None
     assert Afedim.document_type == "Compte-rendu de gérance"
 
